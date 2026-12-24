@@ -89,6 +89,8 @@
   .empty { text-align:center; padding:34px 16px; color:var(--muted); font-size:14px; }
   .empty div { font-size:34px; margin-bottom:6px; }
 
+  .sync { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:12px; padding:8px 8px 8px 14px; font-size:12.5px; border-radius:14px; }
+  .sync .btn { padding:6px 11px; font-size:12px; white-space:nowrap; }
   .tools { margin-top:26px; padding:14px 16px; font-size:12.5px; color:var(--muted); }
   .fab { position:fixed; right:max(16px, calc(50% - 284px)); bottom:calc(18px + env(safe-area-inset-bottom)); z-index:30;
     border:0; border-radius:999px; background:var(--accent); color:#fff; font-weight:700; padding:14px 20px; box-shadow:0 10px 26px -8px rgba(232,72,107,.7); }
@@ -127,6 +129,11 @@
     <div class="dday" id="dday"></div>
   </header>
 
+  <section class="card sync">
+    <span id="syncText" role="status">⏳ 일정을 불러오는 중…</span>
+    <button class="btn" id="lockBtn" type="button">🔑 편집 잠금 해제</button>
+  </section>
+
   <section class="flights" id="flights" aria-label="항공편"></section>
 
   <section class="card stay">
@@ -147,13 +154,10 @@
   </main>
 
   <section class="card tools">
-    💾 수정한 일정은 <b>이 기기의 브라우저에만</b> 저장돼요. 다른 기기로 옮기려면 내보낸 뒤 그 기기에서 가져오세요.
+    ☁️ 일정은 <b>GitHub에 저장</b>되고 모두의 화면에 자동으로 반영돼요. 편집은 열쇠(토큰)를 입력한 사람만 할 수 있어요.
     <div class="btns">
-      <button class="btn" id="exportBtn" type="button">📤 내보내기</button>
-      <button class="btn" id="importBtn" type="button">📥 가져오기</button>
-      <button class="btn danger" id="resetBtn" type="button">처음 상태로</button>
+      <button class="btn" id="exportBtn" type="button">📤 백업 파일 받기</button>
     </div>
-    <input type="file" id="importFile" accept="application/json,.json" hidden>
   </section>
 </div>
 
@@ -174,6 +178,19 @@
     <div class="sheet-foot">
       <button class="btn danger" type="button" id="deleteBtn">삭제</button>
       <div class="right"><button class="btn" type="button" data-close>취소</button><button class="btn primary" type="submit">저장</button></div>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="keyDlg">
+  <form class="sheet" id="keyForm">
+    <div class="sheet-head"><h2>🔑 편집 잠금 해제</h2><button class="x" type="button" data-close aria-label="닫기">✕</button></div>
+    <p class="hint">GitHub 토큰을 한 번만 입력하면 이 기기에서 일정을 고칠 수 있어요. 토큰은 이 브라우저에만 보관돼요.</p>
+    <label>GitHub 토큰<input type="password" name="token" autocomplete="off" spellcheck="false" placeholder="github_pat_…"></label>
+    <p class="hint" id="keyHint"></p>
+    <div class="sheet-foot">
+      <button class="btn danger" type="button" id="forgetBtn">이 기기에서 토큰 지우기</button>
+      <div class="right"><button class="btn primary" type="submit">연결</button></div>
     </div>
   </form>
 </dialog>
@@ -229,7 +246,13 @@
   ];
   // 좌표는 시마노우치 2초메의 중심점이라 '대략 위치' (지도에서 핀을 고쳐 저장하면 정확해짐)
   var DEFAULT_STAY = { address: '大阪府大阪市中央区島之内2丁目6-6 U-RO島之内 (〒542-0082)', lat: 34.670414, lng: 135.508454, approx: true };
-  var KEY = 'osaka2027.v1';
+  var KEY = 'osaka2027.v1';                 // 예전(기기 저장) 데이터
+  var CACHE_KEY = 'osaka2027.cache';        // 마지막으로 받은 공유 일정
+  var QUEUE_KEY = 'osaka2027.queue';        // 아직 GitHub에 못 올린 변경
+  var TOKEN_KEY = 'osaka2027.token';
+  var REPO = 'jinwooparking/jinwooparking.github.io';
+  var BRANCH = 'data';                      // main이 아니라서 저장할 때마다 사이트를 다시 배포하지 않음
+  var API = 'https://api.github.com/repos/' + REPO + '/contents/plan.json';
 
   // ── 저장 ──────────────────────────────────────────────────
   function str(v, max) { return typeof v === 'string' ? v.slice(0, max) : ''; }
@@ -251,13 +274,124 @@
     return { items: items, stay: stay };
   }
   function defaults() { return clean({ items: DEFAULT_ITEMS }); }
-  var state;
-  try { state = clean(JSON.parse(localStorage.getItem(KEY))); } catch (e) {}
-  state = state || defaults();
+  // ── GitHub 동기화 ─────────────────────────────────────────
+  // 변경은 '작업(op)' 단위로 쌓았다가, 저장할 때 최신 파일을 다시 읽어 그 위에 적용함.
+  // 그래서 두 사람이 서로 다른 일정을 동시에 고쳐도 상대의 변경이 지워지지 않음
+  function read(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
+  function write(k, v) { try { localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v)); } catch (e) {} }
+  var token = ''; try { token = localStorage.getItem(TOKEN_KEY) || ''; } catch (e) {}
+  var cached = read(CACHE_KEY);
+  var remote = (cached && clean(cached)) || defaults();   // GitHub에 있는 내용
+  var remoteAt = (cached && cached.updatedAt) || 0;
+  var queue = read(QUEUE_KEY); if (!Array.isArray(queue)) queue = [];
+  var state = view();                                      // 화면 = GitHub 내용 + 내 대기 중 변경
+  var busy = false, savedOnce = false, problem = '', etag = '';
 
-  function save() {
-    try { localStorage.setItem(KEY, JSON.stringify(state)); }
-    catch (e) { toast('저장 실패: 브라우저 저장 공간을 확인해 주세요'); }
+  function apply(data, op) {
+    if (op.type === 'put') data.items = data.items.filter(function (i) { return i.id !== op.item.id; }).concat(op.item);
+    else if (op.type === 'del') data.items = data.items.filter(function (i) { return i.id !== op.id; });
+    else if (op.type === 'stay') data.stay = op.stay;
+    return data;
+  }
+  function view() { return queue.reduce(apply, JSON.parse(JSON.stringify(remote))); }
+  function refresh() {
+    var before = JSON.stringify(state);
+    state = view();
+    if (JSON.stringify(state) !== before) { renderStay(); renderDay(); }
+  }
+  function setRemote(data, at) {
+    if (at < remoteAt) return;          // 캐시된 옛 응답은 무시
+    var next = clean(data);
+    if (!next) return;
+    remote = next; remoteAt = at;
+    write(CACHE_KEY, { items: next.items, stay: next.stay, updatedAt: at });
+  }
+
+  function b64encode(text) {
+    var bytes = new TextEncoder().encode(text), bin = '';
+    for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin);
+  }
+  function b64decode(b64) {
+    var bin = atob(b64.replace(/\s/g, ''));
+    return new TextDecoder().decode(Uint8Array.from(bin, function (c) { return c.charCodeAt(0); }));
+  }
+  function headers(extra) {
+    var h = { Accept: 'application/vnd.github+json' };
+    if (token) h.Authorization = 'Bearer ' + token;
+    return Object.assign(h, extra || {});
+  }
+  function fail(status) { var e = new Error('HTTP ' + status); e.status = status; return e; }
+
+  function fetchFile() {
+    return fetch(API + '?ref=' + BRANCH, { headers: headers(), cache: 'no-cache' }).then(function (r) {
+      if (!r.ok) throw fail(r.status);
+      return r.json().then(function (j) { return { sha: j.sha, data: JSON.parse(b64decode(j.content)) }; });
+    });
+  }
+
+  function pull() {
+    if (busy) return Promise.resolve();
+    return fetchFile().then(function (f) {
+      setRemote(f.data, f.data.updatedAt || 0); problem = '';
+    }).catch(function (err) {
+      if (err.status === 401) { problem = 'auth'; return; }
+      // 토큰 없이 보는 사람은 API 호출 횟수 제한이 있어, 약간 늦지만 제한이 없는 주소로 대신 읽음
+      return fetch('https://raw.githubusercontent.com/' + REPO + '/' + BRANCH + '/plan.json', { cache: 'no-cache' })
+        .then(function (r) { if (!r.ok) throw 0; return r.json(); })
+        .then(function (d) { setRemote(d, d.updatedAt || 0); problem = ''; })
+        .catch(function () { problem = 'offline'; });
+    }).then(function () { refresh(); renderSync(); });
+  }
+
+  function push(force, retry) {
+    if (busy || !token || (!queue.length && !force)) return Promise.resolve();
+    busy = true; renderSync();
+    var count, data, at;
+    return fetchFile().then(function (f) {
+      count = queue.length;
+      var base = clean(f.data);
+      if (!base) throw fail(0);
+      data = queue.slice(0, count).reduce(apply, base);
+      at = Math.max(Date.now(), (f.data.updatedAt || 0) + 1);
+      var body = JSON.stringify({ items: data.items, stay: data.stay, updatedAt: at }, null, 2);
+      return fetch(API, { method: 'PUT', headers: headers({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ message: '일정 수정', branch: BRANCH, sha: f.sha, content: b64encode(body) }) });
+    }).then(function (r) {
+      if (!r.ok) throw fail(r.status);
+      queue = queue.slice(count); write(QUEUE_KEY, queue);
+      setRemote(data, at); problem = ''; savedOnce = true; busy = false;
+      refresh(); renderSync();
+      if (queue.length) return push();
+    }).catch(function (err) {
+      busy = false;
+      // 그사이 다른 사람이 먼저 저장했으면 최신 내용을 다시 읽어서 재시도
+      if ((err.status === 409 || err.status === 422) && (retry || 0) < 3) return push(force, (retry || 0) + 1);
+      problem = err.status === 401 ? 'auth' : (err.status === 403 || err.status === 404) ? 'perm' : 'offline';
+      renderSync();
+    });
+  }
+
+  function change(op) {
+    queue.push(op); write(QUEUE_KEY, queue);
+    refresh(); renderSync(); push();
+  }
+  function canEdit() {
+    if (token) return true;
+    openKey();
+    return false;
+  }
+  function renderSync() {
+    var t;
+    if (problem === 'auth') t = '⚠️ 토큰이 만료됐거나 잘못됐어요';
+    else if (problem === 'perm') t = '⚠️ 토큰에 저장 권한이 없어요';
+    else if (busy) t = '⏳ 저장 중…';
+    else if (queue.length) t = '⚠️ 저장 대기 ' + queue.length + '건 (연결되면 자동 저장)';
+    else if (problem === 'offline') t = '📴 연결 안 됨 · 마지막으로 받은 일정';
+    else if (token) t = savedOnce ? '🟢 저장 완료 · 모두에게 공유됨' : '🟢 편집 가능 · 자동 공유 중';
+    else t = '👀 보기 전용 · 변경 사항 자동 반영';
+    $('syncText').textContent = t;
+    $('lockBtn').textContent = token ? '🔑 토큰 관리' : '🔑 편집 잠금 해제';
   }
 
   // ── 도우미 ────────────────────────────────────────────────
@@ -386,7 +520,7 @@
       }
       if (!it.fixed) {
         var e = el('button', 'btn', '✏️ 수정'); e.type = 'button';
-        e.onclick = function () { openEdit(it); };
+        e.onclick = function () { if (canEdit()) openEdit(it); };
         btns.append(e);
       }
       if (btns.childNodes.length) card.append(btns);
@@ -422,19 +556,16 @@
     var item = { id: editingId || newId() };
     ['day', 'time', 'cat', 'title', 'place', 'memo'].forEach(function (k) { item[k] = form.elements[k].value.trim(); });
     if (!item.title) { form.elements.title.value = ''; form.reportValidity(); return; }
-    state.items = state.items.filter(function (i) { return i.id !== item.id; }).concat(item);
     current = item.day;
-    save(); $('editDlg').close(); renderTabs(); renderDay();
-    toast('저장했어요');
+    $('editDlg').close(); change({ type: 'put', item: item }); renderTabs(); renderDay();
   };
 
   $('deleteBtn').onclick = function () {
     var removed = state.items.filter(function (i) { return i.id === editingId; })[0];
-    state.items = state.items.filter(function (i) { return i.id !== editingId; });
-    save(); $('editDlg').close(); renderDay();
-    toast('삭제했어요', function () { state.items.push(removed); save(); renderDay(); });
+    $('editDlg').close(); change({ type: 'del', id: editingId });
+    if (removed) toast('삭제했어요', function () { change({ type: 'put', item: removed }); });
   };
-  $('addBtn').onclick = function () { openEdit(null); };
+  $('addBtn').onclick = function () { if (canEdit()) openEdit(null); };
   document.querySelectorAll('[data-close]').forEach(function (b) { b.onclick = function () { b.closest('dialog').close(); }; });
 
   // ── 숙소 지도 (Leaflet + OpenStreetMap) ───────────────────
@@ -507,16 +638,17 @@
     return Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? [lat, lng] : null;
   }
   function storeStay(address) {
-    state.stay = { address: address, lat: picked ? picked[0] : null, lng: picked ? picked[1] : null };
-    save(); renderStay(); setLinks();
+    change({ type: 'stay', stay: { address: address, lat: picked ? picked[0] : null, lng: picked ? picked[1] : null, approx: false } });
+    setLinks();
   }
 
   $('stayForm').onsubmit = function (ev) {
     ev.preventDefault();
     var q = this.elements.q.value.trim();
+    if (!canEdit()) return;
     var coords = parseCoords(q);
     if (coords) {
-      place(coords[0], coords[1], 16); storeStay(''); hint('저장했어요.');
+      place(coords[0], coords[1], 16); storeStay(state.stay.address); hint('저장했어요.');
     } else if (q && q !== state.stay.address) {
       if (/^https?:/i.test(q)) { hint('이 링크에는 좌표가 없어요. 주소를 넣거나 지도를 눌러 주세요.'); return; }
       hint('주소를 찾는 중…');
@@ -540,7 +672,52 @@
     }
   };
 
-  // ── 내보내기 · 가져오기 · 초기화 ──────────────────────────
+  // ── 토큰 연결 ─────────────────────────────────────────────
+  var keyForm = $('keyForm');
+  function openKey() {
+    keyForm.reset();
+    $('keyHint').textContent = '';
+    $('forgetBtn').hidden = !token;
+    $('keyDlg').showModal();
+  }
+  $('lockBtn').onclick = openKey;
+  keyForm.onsubmit = function (ev) {
+    ev.preventDefault();
+    var value = keyForm.elements.token.value.trim();
+    if (!value) return;
+    var old = token;
+    token = value; problem = '';
+    $('keyHint').textContent = '확인 중…';
+    // 실제로 한 번 저장해 봐야 쓰기 권한이 있는지 알 수 있음
+    push(true).then(function () {
+      if (problem) {
+        $('keyHint').textContent = problem === 'offline' ? '연결하지 못했어요. 네트워크를 확인해 주세요.' : '이 토큰으로는 저장할 수 없어요. 저장소와 권한을 확인해 주세요.';
+        token = old; problem = ''; renderSync();
+        return;
+      }
+      write(TOKEN_KEY, token);
+      $('keyDlg').close(); renderSync(); toast('편집할 수 있어요');
+      migrate();
+    });
+  };
+  $('forgetBtn').onclick = function () {
+    token = ''; problem = '';
+    try { localStorage.removeItem(TOKEN_KEY); } catch (e) {}
+    $('keyDlg').close(); renderSync();
+  };
+
+  // 예전에 이 기기에만 저장해 둔 일정이 있으면 공유 일정에 합칠지 물어봄 (삭제는 하지 않음)
+  function migrate() {
+    var old = clean(read(KEY));
+    if (!old) return;
+    var base = defaults().items.concat(remote.items).map(function (i) { return JSON.stringify(i); });
+    var mine = old.items.filter(function (i) { return base.indexOf(JSON.stringify(i)) === -1; });
+    if (mine.length && confirm('이 기기에만 저장돼 있던 일정 ' + mine.length + '개를 공유 일정에 올릴까요?')) {
+      mine.forEach(function (i) { change({ type: 'put', item: i }); });
+    }
+    try { localStorage.removeItem(KEY); } catch (e) {}
+  }
+
   $('exportBtn').onclick = function () {
     var a = el('a');
     a.href = URL.createObjectURL(new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' }));
@@ -548,25 +725,19 @@
     a.click();
     setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
   };
-  $('importBtn').onclick = function () { $('importFile').click(); };
-  $('importFile').onchange = function () {
-    var file = this.files[0];
-    this.value = '';
-    if (!file) return;
-    file.text().then(function (text) {
-      var next = clean(JSON.parse(text));
-      if (!next) throw 0;
-      replaceState(next, '가져왔어요');
-    }).catch(function () { toast('일정 파일이 아니에요'); });
-  };
-  $('resetBtn').onclick = function () { replaceState(defaults(), '처음 상태로 돌렸어요'); };
-  function replaceState(next, msg) {
-    var prev = state;
-    state = next; save(); renderStay(); renderDay();
-    toast(msg, function () { state = prev; save(); renderStay(); renderDay(); });
-  }
 
   renderDday(); renderFlights(); renderStay(); renderTabs(); renderDay();
+  renderSync();
+  function sync() { return queue.length && token ? push() : pull(); }
+  var last = 0;
+  // 편집하는 사람은 10초, 보기만 하는 사람은 90초마다 확인 (GitHub의 호출 제한 때문)
+  setInterval(function () {
+    if (document.hidden || Date.now() - last < (token ? 10000 : 90000)) return;
+    last = Date.now(); sync();
+  }, 5000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) sync(); });
+  window.addEventListener('online', sync);
+  sync();
   setInterval(function () { renderDday(); renderDay(); }, 60000);
 })();
 </script>
