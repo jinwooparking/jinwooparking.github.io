@@ -227,6 +227,8 @@
     { id: 'd4', day: '2027-02-04', time: '10:00', cat: 'stay', title: '숙소 체크아웃', place: '', memo: '정확한 체크아웃 시간은 예약 내역에서 확인' },
     { id: 'd5', day: '2027-02-04', time: '16:30', cat: 'move', title: '간사이공항으로 출발', place: '関西国際空港', memo: '17:45까지는 공항 도착' }
   ];
+  // 좌표는 시마노우치 2초메의 중심점이라 '대략 위치' (지도에서 핀을 고쳐 저장하면 정확해짐)
+  var DEFAULT_STAY = { address: '大阪府大阪市中央区島之内2丁目6-6 U-RO島之内 (〒542-0082)', lat: 34.670414, lng: 135.508454, approx: true };
   var KEY = 'osaka2027.v1';
 
   // ── 저장 ──────────────────────────────────────────────────
@@ -243,7 +245,10 @@
     });
     var s = data.stay || {};
     var ok = isFinite(s.lat) && isFinite(s.lng) && s.lat !== null && s.lng !== null;
-    return { items: items, stay: { address: str(s.address, 200), lat: ok ? Number(s.lat) : null, lng: ok ? Number(s.lng) : null } };
+    var stay = { address: str(s.address, 200), lat: ok ? Number(s.lat) : null, lng: ok ? Number(s.lng) : null, approx: !!s.approx };
+    // 숙소를 따로 지정한 적이 없으면 기본 주소를 사용
+    if (!stay.address && stay.lat === null) stay = Object.assign({}, DEFAULT_STAY);
+    return { items: items, stay: stay };
   }
   function defaults() { return clean({ items: DEFAULT_ITEMS }); }
   var state;
@@ -455,7 +460,8 @@
   function hint(t) { $('mapHint').textContent = t; }
   function setLinks() {
     var s = state.stay;
-    var q = picked ? picked.join(',') : (s.address || '');
+    var rough = s.approx && picked && picked[0] === s.lat && picked[1] === s.lng;
+    var q = picked && !rough ? picked.join(',') : (s.address || '');
     [['gmapLink', q ? mapsSearch(q) : ''],
      ['routeLink', q ? 'https://www.google.com/maps/dir/?api=1&origin=' + encodeURIComponent('関西国際空港') + '&destination=' + encodeURIComponent(q) + '&travelmode=transit' : '']]
       .forEach(function (p) { var a = $(p[0]); a.hidden = !p[1]; a.style.display = p[1] ? '' : 'none'; if (p[1]) a.href = p[1]; });
@@ -475,7 +481,8 @@
     $('stayForm').elements.q.value = s.address;
     picked = s.lat !== null ? [s.lat, s.lng] : null;
     setLinks();
-    hint(picked ? '' : '주소를 넣고 저장하거나, 지도에서 숙소 위치를 눌러 지정하세요.');
+    hint(!picked ? '주소를 넣고 저장하거나, 지도에서 숙소 위치를 눌러 지정하세요.'
+      : s.approx ? '핀은 島之内 2초메의 대략적인 위치예요. 정확한 위치는 구글맵으로 확인하세요.' : '');
     $('mapDlg').showModal();
     loadLeaflet().then(function () {
       if (!map) {
