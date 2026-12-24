@@ -108,7 +108,7 @@
   .two > * { min-width:0; }
   .sheet-foot { display:flex; justify-content:space-between; gap:8px; margin-top:16px; }
   .sheet-foot .right { display:flex; gap:8px; margin-left:auto; }
-  #map { height:320px; border-radius:14px; background:var(--soft); margin-top:8px; z-index:0; }
+  #stayMap { display:block; width:100%; height:260px; border:0; border-radius:14px; background:var(--soft); margin-top:10px; }
   .hint { font-size:12px; color:var(--muted); margin:8px 0 0; min-height:1.5em; }
 
   .toast { position:fixed; left:50%; bottom:calc(84px + env(safe-area-inset-bottom)); transform:translateX(-50%); z-index:40;
@@ -136,9 +136,12 @@
     <h2>🏠 우리 숙소 (에어비앤비)</h2>
     <p>체크인 1/31(일) · 체크아웃 2/4(목) · 4명</p>
     <p id="stayAddr"></p>
+    <iframe id="stayMap" title="숙소 구글 지도" loading="lazy" allowfullscreen referrerpolicy="no-referrer-when-downgrade"></iframe>
     <div class="btns">
-      <button class="btn primary" id="mapBtn" type="button">🗺️ 숙소 지도 확인하기</button>
+      <a class="btn primary" id="gmapLink" target="_blank" rel="noopener noreferrer">구글맵에서 열기 ↗</a>
+      <a class="btn" id="routeLink" target="_blank" rel="noopener noreferrer">공항에서 길찾기 ↗</a>
       <a class="btn" href="https://www.airbnb.co.kr/rooms/1731768281168825784" target="_blank" rel="noopener noreferrer">숙소 페이지 ↗</a>
+      <button class="btn" id="stayEditBtn" type="button">✏️ 위치 수정</button>
     </div>
   </section>
 
@@ -178,20 +181,13 @@
   </form>
 </dialog>
 
-<dialog id="mapDlg">
-  <div class="sheet">
-    <div class="sheet-head"><h2>🏠 숙소 위치</h2><button class="x" type="button" data-close aria-label="닫기">✕</button></div>
-    <div id="map"></div>
-    <p class="hint" id="mapHint"></p>
-    <form id="stayForm">
-      <label>주소 · 좌표 · 구글맵 긴 링크<input name="q" placeholder="예약 내역의 일본어 주소 또는 34.6687, 135.5013"></label>
-      <div class="btns">
-        <button class="btn primary" type="submit">이 위치 저장</button>
-        <a class="btn" id="gmapLink" target="_blank" rel="noopener noreferrer">구글맵 ↗</a>
-        <a class="btn" id="routeLink" target="_blank" rel="noopener noreferrer">공항에서 길찾기 ↗</a>
-      </div>
-    </form>
-  </div>
+<dialog id="stayDlg">
+  <form class="sheet" id="stayForm">
+    <div class="sheet-head"><h2>🏠 숙소 위치 수정</h2><button class="x" type="button" data-close aria-label="닫기">✕</button></div>
+    <label>주소 · 좌표 · 구글맵 긴 링크<input name="q" required maxlength="200" placeholder="예: 일본어 주소 또는 34.6687, 135.5013"></label>
+    <p class="hint" id="stayHint"></p>
+    <div class="sheet-foot"><div class="right"><button class="btn" type="button" data-close>취소</button><button class="btn primary" type="submit">저장</button></div></div>
+  </form>
 </dialog>
 
 <script>
@@ -444,10 +440,21 @@
     });
   }
 
-  function renderStay() {
+  // 직접 지정한 좌표가 있으면 좌표로, 아니면 주소로 검색 (좌표가 대략 위치일 때는 주소가 더 정확함)
+  function stayQuery() {
     var s = state.stay;
-    $('stayAddr').textContent = s.address ? '📍 ' + s.address : (s.lat !== null ? '📍 위치 저장됨' : '📍 아직 위치가 지정되지 않았어요');
+    if (s.lat !== null && !s.approx) return s.lat + ',' + s.lng;
+    return s.address.replace(/\s*\(〒[^)]*\)/, '');
   }
+  function renderStay() {
+    var s = state.stay, q = stayQuery();
+    $('stayAddr').textContent = '📍 ' + (s.address || q);
+    var src = 'https://maps.google.com/maps?q=' + encodeURIComponent(q) + '&z=17&hl=ko&output=embed';
+    if ($('stayMap').getAttribute('src') !== src) $('stayMap').src = src;   // 바뀔 때만 다시 불러옴
+    $('gmapLink').href = mapsSearch(q);
+    $('routeLink').href = 'https://www.google.com/maps/dir/?api=1&origin=' + encodeURIComponent('関西国際空港') + '&destination=' + encodeURIComponent(q) + '&travelmode=transit';
+  }
+  function showStay() { $('stayMap').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
 
   function renderTabs() {
     $('tabs').textContent = '';
@@ -499,7 +506,7 @@
         btns.append(a);
       }
       if (it.cat === 'stay') {
-        var m = el('button', 'btn', '🗺️ 숙소 지도'); m.type = 'button'; m.onclick = openMap;
+        var m = el('button', 'btn', '🗺️ 숙소 지도'); m.type = 'button'; m.onclick = showStay;
         btns.append(m);
       }
       if (!it.fixed) {
@@ -552,107 +559,26 @@
   $('addBtn').onclick = function () { openEdit(null); };
   document.querySelectorAll('[data-close]').forEach(function (b) { b.onclick = function () { b.closest('dialog').close(); }; });
 
-  // ── 숙소 지도 (Leaflet + OpenStreetMap) ───────────────────
-  var LEAFLET = 'https://unpkg.com/leaflet@1.9.4/dist/';
-  var OSAKA = [34.6687, 135.5013];
-  var map, marker, picked = null, leafletLoading;
-
-  function loadLeaflet() {
-    if (window.L) return Promise.resolve();
-    if (leafletLoading) return leafletLoading;
-    leafletLoading = new Promise(function (resolve, reject) {
-      var css = el('link'); css.rel = 'stylesheet'; css.href = LEAFLET + 'leaflet.css';
-      var js = el('script'); js.src = LEAFLET + 'leaflet.js';
-      css.integrity = 'sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY='; js.integrity = 'sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=';
-      css.crossOrigin = js.crossOrigin = 'anonymous';
-      js.onload = resolve;
-      js.onerror = function () { leafletLoading = null; js.remove(); reject(); };
-      document.head.append(css, js);
-    });
-    return leafletLoading;
-  }
-
-  function hint(t) { $('mapHint').textContent = t; }
-  function setLinks() {
-    var s = state.stay;
-    var rough = s.approx && picked && picked[0] === s.lat && picked[1] === s.lng;
-    var q = picked && !rough ? picked.join(',') : (s.address || '');
-    [['gmapLink', q ? mapsSearch(q) : ''],
-     ['routeLink', q ? 'https://www.google.com/maps/dir/?api=1&origin=' + encodeURIComponent('関西国際空港') + '&destination=' + encodeURIComponent(q) + '&travelmode=transit' : '']]
-      .forEach(function (p) { var a = $(p[0]); a.hidden = !p[1]; a.style.display = p[1] ? '' : 'none'; if (p[1]) a.href = p[1]; });
-  }
-  function place(lat, lng, zoom) {
-    picked = [Number(lat.toFixed(6)), Number(lng.toFixed(6))];
-    if (map) {
-      if (!marker) marker = L.marker(picked, { icon: L.divIcon({ className: '', html: '<div style="font-size:30px;line-height:30px">📍</div>', iconSize: [30, 30], iconAnchor: [15, 29] }) }).addTo(map);
-      else marker.setLatLng(picked);
-      if (zoom) map.setView(picked, zoom);
-    }
-    setLinks();
-  }
-
-  function openMap() {
-    var s = state.stay;
-    $('stayForm').elements.q.value = s.address;
-    picked = s.lat !== null ? [s.lat, s.lng] : null;
-    setLinks();
-    hint(!picked ? '주소를 넣고 저장하거나, 지도에서 숙소 위치를 눌러 지정하세요.'
-      : s.approx ? '핀은 島之内 2초메의 대략적인 위치예요. 정확한 위치는 구글맵으로 확인하세요.' : '');
-    $('mapDlg').showModal();
-    loadLeaflet().then(function () {
-      if (!map) {
-        map = L.map('map').setView(OSAKA, 12);
-        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
-        map.on('click', function (e) {
-          place(e.latlng.lat, e.latlng.lng);
-          hint('선택한 위치: ' + picked.join(', ') + ' — "이 위치 저장"을 누르세요.');
-        });
-      }
-      map.invalidateSize();
-      if (marker) { marker.remove(); marker = null; }
-      if (s.lat !== null) place(s.lat, s.lng, 16); else map.setView(OSAKA, 12);
-    }).catch(function () { hint('지도를 불러오지 못했어요. 네트워크를 확인해 주세요.'); });
-  }
-  $('mapBtn').onclick = openMap;
-
+  // ── 숙소 위치 수정 ───────────────────────────────────────
   function parseCoords(q) {
     var m = q.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/) || q.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/) || q.match(/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/);
     if (!m) return null;
     var lat = Number(m[1]), lng = Number(m[2]);
     return Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? [lat, lng] : null;
   }
-  function storeStay(address) {
-    change({ type: 'stay', stay: { address: address, lat: picked ? picked[0] : null, lng: picked ? picked[1] : null, approx: false } });
-    setLinks();
-  }
-
+  $('stayEditBtn').onclick = function () {
+    $('stayForm').elements.q.value = state.stay.address;
+    $('stayHint').textContent = '저장하면 모두의 화면에서 지도가 바뀌어요.';
+    $('stayDlg').showModal();
+  };
   $('stayForm').onsubmit = function (ev) {
     ev.preventDefault();
     var q = this.elements.q.value.trim();
-    var coords = parseCoords(q);
-    if (coords) {
-      place(coords[0], coords[1], 16); storeStay(state.stay.address); hint('저장했어요.');
-    } else if (q && q !== state.stay.address) {
-      if (/^https?:/i.test(q)) { hint('이 링크에는 좌표가 없어요. 주소를 넣거나 지도를 눌러 주세요.'); return; }
-      hint('주소를 찾는 중…');
-      fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&q=' + encodeURIComponent(q))
-        .then(function (r) { if (!r.ok) throw 0; return r.json(); })
-        .then(function (res) {
-          if (res.length) {
-            place(Number(res[0].lat), Number(res[0].lon), 16);
-            hint('저장했어요. 핀이 다르면 지도를 눌러 고친 뒤 다시 저장하세요.');
-          } else {
-            picked = null; if (marker) { marker.remove(); marker = null; }
-            hint('주소는 저장했지만 지도에서 못 찾았어요. 지도를 눌러 핀을 찍고 다시 저장하세요.');
-          }
-          storeStay(q);
-        })
-        .catch(function () { picked = null; storeStay(q); hint('주소만 저장했어요. 지도를 눌러 핀을 찍어 주세요.'); });
-    } else if (picked) {
-      storeStay(q); hint('저장했어요.');
-    } else {
-      hint('주소를 입력하거나 지도를 눌러 주세요.');
-    }
+    if (!q) return;
+    var c = parseCoords(q);
+    if (!c && /^https?:/i.test(q)) { $('stayHint').textContent = '이 링크에는 좌표가 없어요. 주소를 넣어 주세요.'; return; }
+    $('stayDlg').close();
+    change({ type: 'stay', stay: { address: c ? state.stay.address : q, lat: c ? c[0] : null, lng: c ? c[1] : null, approx: false } });
   };
 
   // 예전에 이 기기에만 저장해 둔 일정이 있으면 공유 일정에 합칠지 물어봄 (삭제는 하지 않음)
