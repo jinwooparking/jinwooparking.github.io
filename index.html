@@ -244,6 +244,14 @@
   </form>
 </dialog>
 
+<dialog id="confirmDlg" aria-labelledby="confirmTitle">
+  <div class="sheet">
+    <div class="sheet-head"><h2 id="confirmTitle">정말 삭제할까요?</h2></div>
+    <p class="hint" id="confirmText"></p>
+    <div class="sheet-foot"><div class="right"><button class="btn" type="button" data-close autofocus>취소</button><button class="btn primary" type="button" id="confirmYes">삭제</button></div></div>
+  </div>
+</dialog>
+
 <dialog id="stayDlg">
   <form class="sheet" id="stayForm">
     <div class="sheet-head"><h2>🏠 숙소 위치 수정</h2><button class="x" type="button" data-close aria-label="닫기">✕</button></div>
@@ -711,6 +719,16 @@
     }
   }
 
+  // ── 삭제 확인 ─────────────────────────────────────────────
+  var confirmed = null;
+  function askDelete(name, onYes) {
+    name = name.trim().split('\n')[0];
+    $('confirmText').textContent = (name ? '"' + (name.length > 24 ? name.slice(0, 24) + '…' : name) + '" ' : '이 항목을 ') + '삭제하면 모두의 화면에서 사라져요.';
+    confirmed = onYes;
+    $('confirmDlg').showModal();
+  }
+  $('confirmYes').onclick = function () { $('confirmDlg').close(); if (confirmed) confirmed(); confirmed = null; };
+
   // ── 추가 · 수정 · 삭제 ────────────────────────────────────
   var form = $('editForm');
   var editingId = null;
@@ -738,8 +756,11 @@
 
   $('deleteBtn').onclick = function () {
     var removed = state.items.filter(function (i) { return i.id === editingId; })[0];
-    $('editDlg').close(); change({ type: 'del', id: editingId });
-    if (removed) toast('삭제했어요', function () { change({ type: 'put', item: removed }); });
+    var id = editingId;
+    askDelete(removed ? removed.title : '', function () {
+      $('editDlg').close(); change({ type: 'del', id: id });
+      if (removed) toast('삭제했어요', function () { change({ type: 'put', item: removed }); });
+    });
   };
   $('addBtn').onclick = function () { if (view_ === 'memo') addMemo(); else if (view_ === 'spots') openSpot(null); else openEdit(null); };
   document.querySelectorAll('[data-close]').forEach(function (b) { b.onclick = function () { b.closest('dialog').close(); }; });
@@ -916,8 +937,11 @@
   };
   $('spotDelete').onclick = function () {
     var removed = state.spots.filter(function (p) { return p.id === editingSpot; })[0];
-    $('spotDlg').close(); change({ type: 'spotDel', id: editingSpot });
-    if (removed) toast('삭제했어요', function () { change({ type: 'spot', spot: removed }); });
+    var id = editingSpot;
+    askDelete(removed ? removed.title : '', function () {
+      $('spotDlg').close(); change({ type: 'spotDel', id: id });
+      if (removed) toast('삭제했어요', function () { change({ type: 'spot', spot: removed }); });
+    });
   };
 
   // ── 공유 메모 ─────────────────────────────────────────────
@@ -950,10 +974,12 @@
     n.input.addEventListener('compositionend', function () { n.composing = false; later(); });
     var foot = el('div', 'memo-foot');
     foot.append(n.time, button('🗑️ 삭제', function () {
-      var removed = { id: memo.id, text: n.input.value, at: n.at };
-      clearTimeout(n.timer); n.timer = 0;
-      change({ type: 'memoDel', id: memo.id });
-      toast('삭제했어요', function () { change({ type: 'memo', memo: removed }); });
+      askDelete(n.input.value, function () {
+        var removed = { id: memo.id, text: n.input.value, at: n.at };
+        clearTimeout(n.timer); n.timer = 0;
+        change({ type: 'memoDel', id: memo.id });
+        toast('삭제했어요', function () { change({ type: 'memo', memo: removed }); });
+      });
     }));
     n.box.append(n.input, foot);
     return n;
