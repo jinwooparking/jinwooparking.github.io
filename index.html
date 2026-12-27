@@ -259,12 +259,11 @@
     etc:   { icon: '📌', name: '기타', color: '#8a93a3' }
   };
   var SPOT_CATS = {
-    food:  { icon: '🍜', name: '식당', color: '#f08a3c', plan: 'food' },
-    snack: { icon: '🍡', name: '군것질', color: '#e0659a', plan: 'food' },
-    sight: { icon: '📸', name: '관광명소', color: '#2fae72', plan: 'sight' },
-    shop:  { icon: '🛍️', name: '쇼핑', color: '#a66be0', plan: 'shop' },
-    etc:   { icon: '📌', name: '기타', color: '#8a93a3', plan: 'etc' }
+    food:  { icon: '🍜', name: '음식', color: '#f08a3c', plan: 'food' },
+    place: { icon: '📸', name: '장소', color: '#2fae72', plan: 'sight' }
   };
+  // 예전 다섯 종류로 저장된 곳을 두 종류로 읽음
+  var OLD_SPOT_CATS = { food: 'food', snack: 'food', place: 'place', sight: 'place', shop: 'place', etc: 'place' };
   var DEFAULT_ITEMS = [
     { id: 'd1', day: '2027-01-31', time: '05:00', cat: 'move', title: '인천공항 도착', place: '인천국제공항', memo: '여권 꼭 챙기기! 출발 2시간 전 도착' },
     { id: 'd2', day: '2027-01-31', time: '10:30', cat: 'move', title: '간사이공항 → 숙소 이동', place: '関西国際空港', memo: '입국심사 후 이동 (교통편 정하기)' },
@@ -300,7 +299,7 @@
     if (!stay.address && stay.lat === null) stay = Object.assign({}, DEFAULT_STAY);
     var spots = (Array.isArray(data.spots) ? data.spots : []).filter(function (p) { return p && p.title; }).map(function (p) {
       var link = str(p.link, 500);
-      return { id: str(p.id, 40).replace(/[^\w-]/g, '') || newId(), cat: SPOT_CATS.hasOwnProperty(p.cat) ? p.cat : 'etc',
+      return { id: str(p.id, 40).replace(/[^\w-]/g, '') || newId(), cat: OLD_SPOT_CATS.hasOwnProperty(p.cat) ? OLD_SPOT_CATS[p.cat] : 'place',
         title: str(p.title, 60), link: /^https?:\/\//i.test(link) ? link : '', map: str(p.map, 500), memo: str(p.memo, 500),
         at: Number(p.at) || 0 };
     });
@@ -708,7 +707,7 @@
     });
     if (!list.length) {
       var empty = el('li', 'card empty');
-      empty.append(el('div', null, '📍'), el('span', null, '찾아본 맛집 · 간식 · 관광명소를 ＋ 버튼으로 모아 보세요!'));
+      empty.append(el('div', null, '📍'), el('span', null, '찾아본 음식점과 장소를 ＋ 버튼으로 모아 보세요!'));
       ul.append(empty);
     }
   }
