@@ -78,6 +78,7 @@
   .spots { list-style:none; margin:0; padding:0; display:grid; grid-template-columns:minmax(0,1fr); gap:10px; }
   .spot iframe, #spotPreview { display:block; width:100%; height:200px; border:0; border-radius:12px; background:var(--soft); margin-top:9px; }
   .wide { width:100%; justify-content:center; margin-top:12px; }
+  #planView main { min-height:100vh; min-height:100dvh; }
   .dayhead { display:flex; justify-content:space-between; align-items:baseline; margin:8px 2px 12px; }
   .dayhead h2 { margin:0; font-size:18px; }
   .dayhead span { font-size:12px; color:var(--muted); }
@@ -522,9 +523,19 @@
       b.setAttribute('role', 'tab');
       b.setAttribute('aria-selected', String(d.id === current));
       b.append(el('small', null, d.dow), el('strong', 'mono', d.short));
-      b.onclick = function () { current = d.id; renderTabs(); renderDay(); };
+      b.onclick = function () { selectDay(d.id); };
       $('tabs').append(b);
     });
+  }
+
+  // 날짜를 바꿔도 날짜 탭은 화면의 같은 자리에 두고 아래 목록만 바꿈
+  function selectDay(id) {
+    var nav = $('tabs').parentNode;
+    var navStart = nav.previousElementSibling.getBoundingClientRect().bottom + window.scrollY + parseFloat(getComputedStyle(nav).marginTop);
+    var y = window.scrollY;
+    current = id; renderTabs(); renderDay();
+    // 탭이 화면 위에 붙은 상태였다면 새 날짜의 첫 일정부터 보이게 함
+    window.scrollTo(0, Math.min(y, navStart));
   }
 
   function dayEntries(day) {
