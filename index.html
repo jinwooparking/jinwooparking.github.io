@@ -22,6 +22,8 @@
   * { box-sizing:border-box; }
   body { margin:0; background:var(--bg); color:var(--text); font-family:'IBM Plex Sans KR',-apple-system,sans-serif;
     -webkit-font-smoothing:antialiased; word-break:keep-all; overflow-wrap:anywhere; }
+  html, body { overflow-x:clip; }
+  #spotsView { min-height:100vh; min-height:100dvh; }
   .mono { font-family:'JetBrains Mono','IBM Plex Sans KR',monospace; }
   button, input, select, textarea { font:inherit; color:inherit; }
   button { cursor:pointer; -webkit-tap-highlight-color:transparent; }
@@ -441,6 +443,14 @@
     if (text != null) n.textContent = text;
     return n;
   }
+  // 새 내용이 옆에서 슥 밀려 들어오는 효과. dir: 1 = 오른쪽에서, -1 = 왼쪽에서
+  function slideIn(nodes, dir) {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    nodes.forEach(function (n) {
+      if (n.animate) n.animate([{ transform: 'translateX(' + dir * 48 + 'px)', opacity: 0 }, { transform: 'none', opacity: 1 }],
+        { duration: 320, easing: 'cubic-bezier(.22,.8,.3,1)' });
+    });
+  }
   function mapsSearch(q) { return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q); }
   function japanNow() {
     var p = {};
@@ -533,7 +543,10 @@
     var nav = $('tabs').parentNode;
     var navStart = nav.previousElementSibling.getBoundingClientRect().bottom + window.scrollY + parseFloat(getComputedStyle(nav).marginTop);
     var y = window.scrollY;
+    var order = DAYS.map(function (d) { return d.id; });
+    var dir = order.indexOf(id) - order.indexOf(current);
     current = id; renderTabs(); renderDay();
+    if (dir) slideIn([document.querySelector('#planView .dayhead'), $('timeline')], dir > 0 ? 1 : -1);
     // 탭이 화면 위에 붙은 상태였다면 새 날짜의 첫 일정부터 보이게 함
     window.scrollTo(0, Math.min(y, navStart));
   }
@@ -645,7 +658,11 @@
     $('addBtn').textContent = name === 'spots' ? '＋ 장소 추가' : '＋ 일정 추가';
     document.querySelectorAll('[data-view]').forEach(function (b) { b.setAttribute('aria-selected', String(b.dataset.view === name)); });
   }
-  document.querySelectorAll('[data-view]').forEach(function (b) { b.onclick = function () { showView(b.dataset.view); }; });
+  document.querySelectorAll('[data-view]').forEach(function (b) { b.onclick = function () {
+      if (b.dataset.view === view_) return;
+      showView(b.dataset.view);
+      slideIn([$(view_ === 'spots' ? 'spotsView' : 'planView')], view_ === 'spots' ? 1 : -1);
+    }; });
 
   // 지도 칸에 넣은 값(이름·주소·좌표·구글맵 링크)을 검색어로 바꿈. 짧은 링크는 지도로 펼칠 수 없음
   function mapInfo(value) {
@@ -679,7 +696,12 @@
     chips.textContent = '';
     [['all', '전체']].concat(Object.keys(SPOT_CATS).map(function (k) { return [k, SPOT_CATS[k].icon + ' ' + SPOT_CATS[k].name]; })).forEach(function (c) {
       var n = state.spots.filter(function (p) { return c[0] === 'all' || p.cat === c[0]; }).length;
-      var b = button(c[1] + ' ' + n, function () { filter = c[0]; renderSpots(); });
+      var b = button(c[1] + ' ' + n, function () {
+        var order = ['all'].concat(Object.keys(SPOT_CATS));
+        var dir = order.indexOf(c[0]) - order.indexOf(filter);
+        filter = c[0]; renderSpots();
+        if (dir) slideIn([$('spots')], dir > 0 ? 1 : -1);
+      });
       b.className = 'chip';
       b.setAttribute('aria-pressed', String(filter === c[0]));
       chips.append(b);
