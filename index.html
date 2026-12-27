@@ -106,6 +106,7 @@
   .tag { font-size:11px; font-weight:700; color:var(--c); white-space:nowrap; }
   .item .btns { margin-top:8px; gap:6px; }
   .item .btn { padding:5px 10px; font-size:12px; border-radius:9px; }
+  .item .btn.place { display:inline-block; max-width:min(100%, 15em); overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
   .row.now .item { border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-soft); }
   .empty { text-align:center; padding:34px 16px; color:var(--muted); font-size:14px; }
   .empty div { font-size:34px; margin-bottom:6px; }
@@ -716,7 +717,8 @@
       if (it.memo) card.append(el('p', null, it.memo));
       var btns = el('div', 'btns');
       if (it.place) {
-        var a = el('a', 'btn', '📍 ' + it.place);
+        var a = el('a', 'btn place', '📍 ' + it.place);
+        a.title = it.place;
         a.href = mapsSearch(it.place); a.target = '_blank'; a.rel = 'noopener noreferrer';
         btns.append(a);
       }
