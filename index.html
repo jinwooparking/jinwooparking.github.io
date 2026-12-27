@@ -467,7 +467,7 @@
     if (denied) t = '🔒 지금은 수정할 수 없어요';
     else if (queue.length) t = online && ready ? '⏳ 저장 중…' : '⚠️ 저장 대기 ' + queue.length + '건 (연결되면 자동 저장)';
     else if (!online) t = '📴 연결 중… · 마지막으로 받은 일정';
-    else t = ready ? '🟢 실시간 공유 중' : '⏳ 일정을 불러오는 중…';
+    else t = ready ? '🟢 연결됨' : '⏳ 일정을 불러오는 중…';
     $('syncText').textContent = t;
   }
 
