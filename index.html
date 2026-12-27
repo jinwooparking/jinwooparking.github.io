@@ -25,9 +25,14 @@
   html, body { overflow-x:clip; }
   /* 옆으로 넘기기: 빠져나가는 화면을 겹쳐 놓을 기준. flow-root는 겹친 화면이 위아래로 어긋나지 않게 함 */
   .wrap { position:relative; overflow-x:clip; }
-  #planView, #planView main, #spotsView { display:flow-root; }
+  #planView, #planView main, #spotsView, #memoView { display:flow-root; }
   #planView main, #spotsView { touch-action:pan-y pinch-zoom; }
-  #spotsView { min-height:100vh; min-height:100dvh; }
+  #spotsView, #memoView { min-height:100vh; min-height:100dvh; }
+  .memos { display:grid; grid-template-columns:minmax(0,1fr); gap:10px; }
+  .memo { padding:6px 10px 8px; }
+  .memo textarea { margin:0; border:0; background:none; min-height:96px; resize:none; overflow:hidden; padding:8px 4px; line-height:1.6; }
+  .memo-foot { display:flex; justify-content:space-between; align-items:center; border-top:1px dashed var(--line); padding-top:7px; font-size:11.5px; color:var(--muted); }
+  .memo-foot .btn { padding:4px 10px; font-size:12px; border-radius:9px; }
   .mono { font-family:'JetBrains Mono','IBM Plex Sans KR',monospace; }
   button, input, select, textarea { font:inherit; color:inherit; }
   button { cursor:pointer; -webkit-tap-highlight-color:transparent; }
@@ -74,7 +79,7 @@
   .tab[aria-selected="true"] { background:var(--accent); border-color:var(--accent); color:#fff; }
   .tab[aria-selected="true"] small { color:rgba(255,255,255,.85); }
 
-  .views { display:grid; grid-template-columns:1fr 1fr; gap:4px; background:var(--soft); border-radius:14px; padding:4px; margin-bottom:12px; }
+  .views { display:grid; grid-template-columns:repeat(3,1fr); gap:4px; background:var(--soft); border-radius:14px; padding:4px; margin-bottom:12px; }
   .views button { border:0; background:none; border-radius:11px; padding:9px 0; font-weight:700; color:var(--muted); }
   .views button[aria-selected="true"] { background:var(--card); color:var(--text); box-shadow:var(--shadow); }
   [hidden] { display:none !important; }
@@ -155,6 +160,7 @@
   <div class="views" role="tablist">
     <button type="button" role="tab" data-view="plan">📅 일정</button>
     <button type="button" role="tab" data-view="spots">📍 장소</button>
+    <button type="button" role="tab" data-view="memo">📝 메모</button>
   </div>
 
   <div id="planView">
@@ -186,8 +192,12 @@
     <ul class="spots" id="spots"></ul>
   </div>
 
+  <div id="memoView" hidden>
+    <div class="memos" id="memos"></div>
+  </div>
+
   <section class="card tools">
-    ☁️ 일정과 장소는 <b>자동으로 저장</b>되고 모두의 화면에 바로 반영돼요. 링크를 아는 사람은 누구나 고칠 수 있으니 가끔 백업해 두세요.
+    ☁️ 일정 · 장소 · 메모는 <b>자동으로 저장</b>되고 모두의 화면에 바로 반영돼요. 링크를 아는 사람은 누구나 고칠 수 있으니 가끔 백업해 두세요.
     <div class="btns">
       <button class="btn" id="exportBtn" type="button">📤 백업 파일 받기</button>
     </div>
@@ -315,7 +325,10 @@
         title: str(p.title, 60), link: /^https?:\/\//i.test(link) ? link : '', map: str(p.map, 500), memo: str(p.memo, 500),
         at: Number(p.at) || 0 };
     });
-    return { items: items, stay: stay, spots: spots };
+    var memos = (Array.isArray(data.memos) ? data.memos : []).filter(function (m) { return m && m.id; }).map(function (m) {
+      return { id: str(m.id, 40).replace(/[^\w-]/g, '') || newId(), text: str(m.text, 3000), at: Number(m.at) || 0 };
+    });
+    return { items: items, stay: stay, spots: spots, memos: memos };
   }
   function defaults() { return clean({ items: DEFAULT_ITEMS }); }
   // ── Firebase 동기화 ───────────────────────────────────────
@@ -335,17 +348,19 @@
     else if (op.type === 'stay') data.stay = op.stay;
     else if (op.type === 'spot') data.spots = data.spots.filter(function (p) { return p.id !== op.spot.id; }).concat(op.spot);
     else if (op.type === 'spotDel') data.spots = data.spots.filter(function (p) { return p.id !== op.id; });
+    else if (op.type === 'memo') data.memos = data.memos.filter(function (m) { return m.id !== op.memo.id; }).concat(op.memo);
+    else if (op.type === 'memoDel') data.memos = data.memos.filter(function (m) { return m.id !== op.id; });
     return data;
   }
   function view() { return queue.reduce(apply, JSON.parse(JSON.stringify(remote))); }
   function refresh() {
     var before = JSON.stringify(state);
     state = view();
-    if (JSON.stringify(state) !== before) { renderStay(); renderDay(); renderSpots(); }
+    if (JSON.stringify(state) !== before) { renderStay(); renderDay(); renderSpots(); renderMemos(); }
   }
   function values(obj) { return Object.keys(obj || {}).map(function (k) { return obj[k]; }); }
   function setRemote() {
-    remote = clean({ items: values(tree.items), stay: tree.stay, spots: values(tree.spots) });
+    remote = clean({ items: values(tree.items), stay: tree.stay, spots: values(tree.spots), memos: values(tree.memos) });
     write(CACHE_KEY, remote);
     refresh(); renderSync();
   }
@@ -397,6 +412,8 @@
       : op.type === 'del' ? send('DELETE', '/items/' + op.id)
       : op.type === 'spot' ? send('PUT', '/spots/' + op.spot.id, op.spot)
       : op.type === 'spotDel' ? send('DELETE', '/spots/' + op.id)
+      : op.type === 'memo' ? send('PUT', '/memos/' + op.memo.id, op.memo)
+      : op.type === 'memoDel' ? send('DELETE', '/memos/' + op.id)
       : send('PUT', '/stay', op.stay);
     function done() { queue.shift(); write(QUEUE_KEY, queue); }
     req.then(function () {
@@ -688,11 +705,13 @@
     $('editDlg').close(); change({ type: 'del', id: editingId });
     if (removed) toast('삭제했어요', function () { change({ type: 'put', item: removed }); });
   };
-  $('addBtn').onclick = function () { if (view_ === 'spots') openSpot(null); else openEdit(null); };
+  $('addBtn').onclick = function () { if (view_ === 'memo') addMemo(); else if (view_ === 'spots') openSpot(null); else openEdit(null); };
   document.querySelectorAll('[data-close]').forEach(function (b) { b.onclick = function () { b.closest('dialog').close(); }; });
 
   // ── 장소 모음 ─────────────────────────────────────────────
-  var view_ = location.hash === '#spots' ? 'spots' : 'plan';
+  var VIEWS = ['plan', 'spots', 'memo'];
+  var ADD_LABEL = { plan: '＋ 일정 추가', spots: '＋ 장소 추가', memo: '＋ 메모 추가' };
+  var view_ = VIEWS.indexOf(location.hash.slice(1)) > 0 ? location.hash.slice(1) : 'plan';
   var filter = 'all';
   var openMaps = {};          // 지도를 펼쳐 둔 장소 (다시 그려도 유지)
   var spotsDrawn = null;
@@ -702,16 +721,17 @@
 
   function showView(name) {
     view_ = name;
-    history.replaceState(null, '', name === 'spots' ? '#spots' : location.pathname);
-    $('planView').hidden = name !== 'plan';
-    $('spotsView').hidden = name !== 'spots';
-    $('addBtn').textContent = name === 'spots' ? '＋ 장소 추가' : '＋ 일정 추가';
+    history.replaceState(null, '', name === 'plan' ? location.pathname : '#' + name);
+    VIEWS.forEach(function (v) { $(v + 'View').hidden = v !== name; });
+    $('addBtn').textContent = ADD_LABEL[name];
     document.querySelectorAll('[data-view]').forEach(function (b) { b.setAttribute('aria-selected', String(b.dataset.view === name)); });
   }
   document.querySelectorAll('[data-view]').forEach(function (b) { b.onclick = function () {
       if (b.dataset.view === view_) return;
-      var name = b.dataset.view, toSpots = name === 'spots';
-      slide($(toSpots ? 'planView' : 'spotsView'), toSpots ? 1 : -1, function () { showView(name); }, $(toSpots ? 'spotsView' : 'planView'));
+      var name = b.dataset.view;
+      slide($(view_ + 'View'), VIEWS.indexOf(name) > VIEWS.indexOf(view_) ? 1 : -1, function () {
+        showView(name); growAll();
+      }, $(name + 'View'));
     }; });
 
   // 지도 칸에 넣은 값(이름·주소·좌표·구글맵 링크)을 검색어로 바꿈. 짧은 링크는 지도로 펼칠 수 없음
@@ -867,6 +887,85 @@
     if (removed) toast('삭제했어요', function () { change({ type: 'spot', spot: removed }); });
   };
 
+  // ── 공유 메모 ─────────────────────────────────────────────
+  // 메모 한 장이 DB의 한 칸이라 서로 다른 메모를 쓰면 겹치지 않음. 입력을 잠깐 멈추면 자동 저장
+  var memoNodes = {};        // 입력 중인 칸을 다시 만들지 않도록 메모별 화면 조각을 재사용
+  function grow(t) { if (t.offsetParent) { t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; } }
+  function growAll() { Object.keys(memoNodes).forEach(function (id) { grow(memoNodes[id].input); }); }
+  function when(at) {
+    return at ? new Intl.DateTimeFormat('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(at) : '';
+  }
+  function saveMemo(id) {
+    var n = memoNodes[id];
+    if (!n || !n.timer) return;
+    clearTimeout(n.timer); n.timer = 0;
+    var memo = { id: id, text: n.input.value, at: n.at };
+    n.sent.push(memo.text); n.sent = n.sent.slice(-8);
+    // 아직 보내기 전인 같은 메모의 옛 내용은 최신 것으로 바꿔치기 (맨 앞 것은 전송 중일 수 있어 둠)
+    queue = queue.filter(function (op, i) { return i === 0 || op.type !== 'memo' || op.memo.id !== id; });
+    change({ type: 'memo', memo: memo });
+  }
+  function createMemo(memo) {
+    var n = { at: memo.at, timer: 0, sent: [], composing: false, box: el('div', 'card memo'), input: el('textarea'), time: el('span') };
+    n.input.maxLength = 3000;
+    n.input.placeholder = '여기에 적으면 모두에게 보여요 (비밀번호는 적지 마세요)';
+    n.input.setAttribute('aria-label', '공유 메모');
+    n.input.value = memo.text;
+    function later() { clearTimeout(n.timer); n.timer = setTimeout(function () { saveMemo(memo.id); }, 600); }
+    n.input.oninput = function () { grow(n.input); later(); };
+    n.input.onblur = function () { saveMemo(memo.id); };
+    n.input.addEventListener('compositionstart', function () { n.composing = true; });
+    n.input.addEventListener('compositionend', function () { n.composing = false; later(); });
+    var foot = el('div', 'memo-foot');
+    foot.append(n.time, button('🗑️ 삭제', function () {
+      var removed = { id: memo.id, text: n.input.value, at: n.at };
+      clearTimeout(n.timer); n.timer = 0;
+      change({ type: 'memoDel', id: memo.id });
+      toast('삭제했어요', function () { change({ type: 'memo', memo: removed }); });
+    }));
+    n.box.append(n.input, foot);
+    return n;
+  }
+  function renderMemos() {
+    var wrap = $('memos');
+    var list = state.memos.slice().sort(function (a, b) { return b.at - a.at; });
+    var seen = {};
+    list.forEach(function (memo, i) {
+      var n = memoNodes[memo.id] || (memoNodes[memo.id] = createMemo(memo));
+      seen[memo.id] = true;
+      n.time.textContent = when(n.at);
+      if (wrap.children[i] !== n.box) wrap.insertBefore(n.box, wrap.children[i] || null);
+      var t = n.input, focused = document.activeElement === t;
+      // 내가 치고 있는 내용은 덮어쓰지 않음 (늦게 돌아온 내 옛 저장분 포함)
+      if (t.value !== memo.text && !n.timer && !n.composing && !(focused && n.sent.indexOf(memo.text) !== -1)) {
+        var a = t.selectionStart, b = t.selectionEnd;
+        t.value = memo.text;
+        if (focused) t.setSelectionRange(a, b);
+      }
+      grow(t);
+    });
+    Object.keys(memoNodes).forEach(function (id) {
+      if (seen[id]) return;
+      clearTimeout(memoNodes[id].timer); memoNodes[id].box.remove(); delete memoNodes[id];
+    });
+    var empty = $('memoEmpty');
+    if (!list.length && !empty) {
+      empty = el('div', 'card empty'); empty.id = 'memoEmpty';
+      empty.append(el('div', null, '📝'), el('span', null, '준비물, 환전, 정산 같은 걸 함께 적어 보세요!'));
+      wrap.append(empty);
+    } else if (list.length && empty) empty.remove();
+  }
+  function addMemo() {
+    var memo = { id: newId(), text: '', at: Date.now() };
+    change({ type: 'memo', memo: memo });
+    renderMemos();
+    if (memoNodes[memo.id]) memoNodes[memo.id].input.focus();
+  }
+  // 화면을 닫거나 다른 앱으로 갈 때 아직 저장 전인 글을 바로 보냄
+  function saveAllMemos() { Object.keys(memoNodes).forEach(saveMemo); }
+  window.addEventListener('pagehide', saveAllMemos);
+  document.addEventListener('visibilitychange', function () { if (document.hidden) saveAllMemos(); });
+
   // ── 숙소 위치 수정 ───────────────────────────────────────
   function parseCoords(q) {
     var m = q.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/) || q.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/) || q.match(/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/);
@@ -910,7 +1009,7 @@
   };
 
   renderDday(); renderFlights(); renderStay(); renderTabs(); renderDay();
-  renderSpots(); showView(view_);
+  renderSpots(); renderMemos(); showView(view_); growAll();
   renderSync();
   connect();
   window.addEventListener('online', flush);
