@@ -26,8 +26,8 @@
   /* 옆으로 넘기기: 빠져나가는 화면을 겹쳐 놓을 기준. flow-root는 겹친 화면이 위아래로 어긋나지 않게 함 */
   .wrap { position:relative; overflow-x:clip; }
   #planView, #planView main, #spotsView, #memoView { display:flow-root; }
+  body { touch-action:pan-x pan-y pinch-zoom; }
   #planView main, #spotsView { touch-action:pan-y pinch-zoom; }
-  #spotsView, #memoView { min-height:100vh; min-height:100dvh; }
   .memos { display:grid; grid-template-columns:minmax(0,1fr); gap:10px; }
   .memo { padding:6px 10px 8px; }
   .memo textarea { margin:0; border:0; background:none; min-height:96px; resize:none; overflow:hidden; padding:8px 4px; line-height:1.6; }
@@ -89,7 +89,6 @@
   .spots { list-style:none; margin:0; padding:0; display:grid; grid-template-columns:minmax(0,1fr); gap:10px; }
   .spot iframe, #spotPreview { display:block; width:100%; height:200px; border:0; border-radius:12px; background:var(--soft); margin-top:9px; }
   .wide { width:100%; justify-content:center; margin-top:12px; }
-  #planView main { min-height:100vh; min-height:100dvh; }
   .dayhead { display:flex; justify-content:space-between; align-items:baseline; margin:8px 2px 12px; }
   .dayhead h2 { margin:0; font-size:18px; }
   .dayhead span { font-size:12px; color:var(--muted); }
@@ -195,7 +194,7 @@
     <div class="memos" id="memos"></div>
   </div>
 
-  <section class="card tools">
+  <section class="card tools" id="tools">
     ☁️ 일정 · 장소 · 메모는 <b>자동으로 저장</b>되고 모두의 화면에 바로 반영돼요. 링크를 아는 사람은 누구나 고칠 수 있으니 가끔 백업해 두세요.
     <div class="btns">
       <button class="btn" id="exportBtn" type="button">📤 백업 파일 받기</button>
@@ -522,7 +521,8 @@
   }
   // 손가락을 따라 내용이 움직이고, 충분히 밀면 go(1: 다음, -1: 이전). 위아래 스크롤과 헷갈리지 않게 가로 움직임만 인정
   // box: 끌려 움직일 부분, can(step): 그 방향에 넘어갈 화면이 있는지
-  function onSwipe(node, box, can, go) {
+  function onSwipe(accept, box, can, go) {
+    var node = document;
     var x = 0, y = 0, at = 0, dx = 0, axis = '';
     function back() {
       if (dx && box.animate) box.animate([{ transform: box.style.transform }, { transform: 'translate3d(0,0,0)' }], { duration: 240, easing: 'ease-out' });
@@ -531,7 +531,7 @@
     }
     node.addEventListener('touchstart', function (e) {
       if (at) back();
-      if (e.touches.length !== 1 || e.target.closest('.chips')) return;
+      if (e.touches.length !== 1 || !accept(e)) return;
       if (endSlide) endSlide();
       at = Date.now(); dx = 0; axis = '';
       x = e.touches[0].clientX; y = e.touches[0].clientY;
@@ -647,6 +647,25 @@
     });
   }
 
+  // 내용이 짧아져도 화면이 튀지 않게, 지금 위치를 지키는 데 필요한 만큼만 백업 카드 아래에 여백을 둠.
+  // 백업 카드와 여백은 보고 있는 화면 안에 넣어야 날짜 탭이 위에 계속 붙어 있음
+  var spacer = el('div');
+  function hold(view, y) {
+    spacer.style.height = '0px';
+    view.appendChild($('tools'));
+    view.appendChild(spacer);
+    var need = y + window.innerHeight - document.body.getBoundingClientRect().height;
+    spacer.style.height = Math.max(0, Math.ceil(need)) + 'px';
+    window.scrollTo(0, y);
+  }
+  // 위로 스크롤하면 남는 여백은 바로 줄임
+  window.addEventListener('scroll', function () {
+    var h = spacer.offsetHeight;
+    if (!h) return;
+    var need = window.scrollY + window.innerHeight - (document.body.getBoundingClientRect().height - h);
+    if (need < h) spacer.style.height = Math.max(0, Math.ceil(need)) + 'px';
+  }, { passive: true });
+
   // 날짜를 바꿔도 날짜 탭은 화면의 같은 자리에 두고 아래 목록만 바꿈
   function selectDay(id, from) {
     var nav = $('tabs').parentNode;
@@ -658,7 +677,7 @@
     slide(document.querySelector('#planView main'), dir > 0 ? 1 : -1, function () {
       current = id; renderTabs(); renderDay();
       // 탭이 화면 위에 붙은 상태였다면 새 날짜의 첫 일정부터 보이게 함
-      window.scrollTo(0, Math.min(y, navStart));
+      hold($('planView'), Math.min(y, navStart));
     }, null, from);
   }
 
@@ -777,11 +796,13 @@
   Object.keys(SPOT_CATS).forEach(function (k) { spotForm.elements.cat.add(new Option(SPOT_CATS[k].icon + ' ' + SPOT_CATS[k].name, k)); });
 
   function showView(name) {
+    var y = window.scrollY;
     view_ = name;
     history.replaceState(null, '', name === 'plan' ? location.pathname : '#' + name);
     VIEWS.forEach(function (v) { $(v + 'View').hidden = v !== name; });
     $('addBtn').textContent = ADD_LABEL[name];
     document.querySelectorAll('[data-view]').forEach(function (b) { b.setAttribute('aria-selected', String(b.dataset.view === name)); });
+    hold($(name + 'View'), y);
   }
   document.querySelectorAll('[data-view]').forEach(function (b) { b.onclick = function () {
       if (b.dataset.view === view_) return;
@@ -817,13 +838,18 @@
   function filterOrder() { return ['all'].concat(Object.keys(SPOT_CATS)); }
   function setFilter(key, from) {
     var dir = filterOrder().indexOf(key) - filterOrder().indexOf(filter);
-    if (dir) slide($('spots'), dir > 0 ? 1 : -1, function () { filter = key; renderSpots(); }, null, from);
+    var y = window.scrollY;
+    if (dir) slide($('spots'), dir > 0 ? 1 : -1, function () { filter = key; renderSpots(); hold($('spotsView'), y); }, null, from);
   }
   function dayAt(step) { return DAYS[DAYS.map(function (d) { return d.id; }).indexOf(current) + step]; }
   function filterAt(step) { return filterOrder()[filterOrder().indexOf(filter) + step]; }
   var dayList = document.querySelector('#planView main');
-  onSwipe(dayList, dayList, dayAt, function (step, from) { selectDay(dayAt(step).id, from); });
-  onSwipe($('spotsView'), $('spots'), filterAt, function (step, from) { setFilter(filterAt(step), from); });
+  // 탭 · 지도 · 창 위에서의 손짓은 제외
+  function swipeArea(e, top) {
+    return !e.target.closest('dialog, .chips, .fab, .toast') && e.touches[0].clientY > top.getBoundingClientRect().bottom;
+  }
+  onSwipe(function (e) { return view_ === 'plan' && swipeArea(e, $('tabs')); }, dayList, dayAt, function (step, from) { selectDay(dayAt(step).id, from); });
+  onSwipe(function (e) { return view_ === 'spots' && swipeArea(e, $('chips')); }, $('spots'), filterAt, function (step, from) { setFilter(filterAt(step), from); });
 
   function renderSpots() {
     var drawn = JSON.stringify([state.spots, filter]);
