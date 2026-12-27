@@ -68,6 +68,16 @@
   .tab[aria-selected="true"] { background:var(--accent); border-color:var(--accent); color:#fff; }
   .tab[aria-selected="true"] small { color:rgba(255,255,255,.85); }
 
+  .views { display:grid; grid-template-columns:1fr 1fr; gap:4px; background:var(--soft); border-radius:14px; padding:4px; margin-bottom:12px; }
+  .views button { border:0; background:none; border-radius:11px; padding:9px 0; font-weight:700; color:var(--muted); }
+  .views button[aria-selected="true"] { background:var(--card); color:var(--text); box-shadow:var(--shadow); }
+  [hidden] { display:none !important; }
+  .chips { display:flex; gap:6px; overflow-x:auto; scrollbar-width:none; padding:2px 0 12px; }
+  .chip { border:1px solid var(--line); background:var(--card); border-radius:999px; padding:7px 13px; font-size:13px; font-weight:600; white-space:nowrap; }
+  .chip[aria-pressed="true"] { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .spots { list-style:none; margin:0; padding:0; display:grid; grid-template-columns:minmax(0,1fr); gap:10px; }
+  .spot iframe, #spotPreview { display:block; width:100%; height:200px; border:0; border-radius:12px; background:var(--soft); margin-top:9px; }
+  .wide { width:100%; justify-content:center; margin-top:12px; }
   .dayhead { display:flex; justify-content:space-between; align-items:baseline; margin:8px 2px 12px; }
   .dayhead h2 { margin:0; font-size:18px; }
   .dayhead span { font-size:12px; color:var(--muted); }
@@ -130,6 +140,12 @@
 
   <section class="card sync"><span id="syncText" role="status">⏳ 일정을 불러오는 중…</span></section>
 
+  <div class="views" role="tablist">
+    <button type="button" role="tab" data-view="plan">📅 일정</button>
+    <button type="button" role="tab" data-view="spots">📍 장소</button>
+  </div>
+
+  <div id="planView">
   <section class="flights" id="flights" aria-label="항공편"></section>
 
   <section class="card stay">
@@ -151,9 +167,15 @@
     <div class="dayhead"><h2 id="dayTitle"></h2><span id="dayCount"></span></div>
     <ol class="timeline" id="timeline"></ol>
   </main>
+  </div>
+
+  <div id="spotsView" hidden>
+    <div class="chips" id="chips"></div>
+    <ul class="spots" id="spots"></ul>
+  </div>
 
   <section class="card tools">
-    ☁️ 일정은 <b>자동으로 저장</b>되고 모두의 화면에 바로 반영돼요. 링크를 아는 사람은 누구나 고칠 수 있으니 가끔 백업해 두세요.
+    ☁️ 일정과 장소는 <b>자동으로 저장</b>되고 모두의 화면에 바로 반영돼요. 링크를 아는 사람은 누구나 고칠 수 있으니 가끔 백업해 두세요.
     <div class="btns">
       <button class="btn" id="exportBtn" type="button">📤 백업 파일 받기</button>
     </div>
@@ -176,6 +198,26 @@
     <label>메모<textarea name="memo" maxlength="500"></textarea></label>
     <div class="sheet-foot">
       <button class="btn danger" type="button" id="deleteBtn">삭제</button>
+      <div class="right"><button class="btn" type="button" data-close>취소</button><button class="btn primary" type="submit">저장</button></div>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="spotDlg">
+  <form class="sheet" id="spotForm">
+    <div class="sheet-head"><h2 id="spotTitle"></h2><button class="x" type="button" data-close aria-label="닫기">✕</button></div>
+    <label>이름<input name="title" required maxlength="60" placeholder="예: 이치란 라멘 도톤보리점"></label>
+    <label>종류<select name="cat"></select></label>
+    <label>링크 (선택)<input name="link" maxlength="500" placeholder="인스타 · 블로그 · 유튜브 링크 붙여넣기" inputmode="url"></label>
+    <label>메모<textarea name="memo" maxlength="500" placeholder="추천 메뉴, 영업시간, 가격 등"></textarea></label>
+    <button class="btn wide" type="button" id="mapToggle">🗺️ 지도 추가하기 (선택)</button>
+    <div id="mapBox" hidden>
+      <label>가게 이름 · 주소 · 구글맵 링크<input name="map" maxlength="500" placeholder="예: 一蘭 道頓堀店"></label>
+      <p class="hint" id="mapHint"></p>
+      <iframe id="spotPreview" title="지도 미리보기" hidden></iframe>
+    </div>
+    <div class="sheet-foot">
+      <button class="btn danger" type="button" id="spotDelete">삭제</button>
       <div class="right"><button class="btn" type="button" data-close>취소</button><button class="btn primary" type="submit">저장</button></div>
     </div>
   </form>
@@ -216,6 +258,13 @@
     stay:  { icon: '🏠', name: '숙소', color: '#e8486b' },
     etc:   { icon: '📌', name: '기타', color: '#8a93a3' }
   };
+  var SPOT_CATS = {
+    food:  { icon: '🍜', name: '식당', color: '#f08a3c', plan: 'food' },
+    snack: { icon: '🍡', name: '군것질', color: '#e0659a', plan: 'food' },
+    sight: { icon: '📸', name: '관광명소', color: '#2fae72', plan: 'sight' },
+    shop:  { icon: '🛍️', name: '쇼핑', color: '#a66be0', plan: 'shop' },
+    etc:   { icon: '📌', name: '기타', color: '#8a93a3', plan: 'etc' }
+  };
   var DEFAULT_ITEMS = [
     { id: 'd1', day: '2027-01-31', time: '05:00', cat: 'move', title: '인천공항 도착', place: '인천국제공항', memo: '여권 꼭 챙기기! 출발 2시간 전 도착' },
     { id: 'd2', day: '2027-01-31', time: '10:30', cat: 'move', title: '간사이공항 → 숙소 이동', place: '関西国際空港', memo: '입국심사 후 이동 (교통편 정하기)' },
@@ -249,7 +298,13 @@
     var stay = { address: str(s.address, 200), lat: ok ? Number(s.lat) : null, lng: ok ? Number(s.lng) : null, approx: !!s.approx };
     // 숙소를 따로 지정한 적이 없으면 기본 주소를 사용
     if (!stay.address && stay.lat === null) stay = Object.assign({}, DEFAULT_STAY);
-    return { items: items, stay: stay };
+    var spots = (Array.isArray(data.spots) ? data.spots : []).filter(function (p) { return p && p.title; }).map(function (p) {
+      var link = str(p.link, 500);
+      return { id: str(p.id, 40).replace(/[^\w-]/g, '') || newId(), cat: SPOT_CATS.hasOwnProperty(p.cat) ? p.cat : 'etc',
+        title: str(p.title, 60), link: /^https?:\/\//i.test(link) ? link : '', map: str(p.map, 500), memo: str(p.memo, 500),
+        at: Number(p.at) || 0 };
+    });
+    return { items: items, stay: stay, spots: spots };
   }
   function defaults() { return clean({ items: DEFAULT_ITEMS }); }
   // ── Firebase 동기화 ───────────────────────────────────────
@@ -267,17 +322,19 @@
     if (op.type === 'put') data.items = data.items.filter(function (i) { return i.id !== op.item.id; }).concat(op.item);
     else if (op.type === 'del') data.items = data.items.filter(function (i) { return i.id !== op.id; });
     else if (op.type === 'stay') data.stay = op.stay;
+    else if (op.type === 'spot') data.spots = data.spots.filter(function (p) { return p.id !== op.spot.id; }).concat(op.spot);
+    else if (op.type === 'spotDel') data.spots = data.spots.filter(function (p) { return p.id !== op.id; });
     return data;
   }
   function view() { return queue.reduce(apply, JSON.parse(JSON.stringify(remote))); }
   function refresh() {
     var before = JSON.stringify(state);
     state = view();
-    if (JSON.stringify(state) !== before) { renderStay(); renderDay(); }
+    if (JSON.stringify(state) !== before) { renderStay(); renderDay(); renderSpots(); }
   }
   function values(obj) { return Object.keys(obj || {}).map(function (k) { return obj[k]; }); }
   function setRemote() {
-    remote = clean({ items: values(tree.items), stay: tree.stay });
+    remote = clean({ items: values(tree.items), stay: tree.stay, spots: values(tree.spots) });
     write(CACHE_KEY, remote);
     refresh(); renderSync();
   }
@@ -327,6 +384,8 @@
     var op = queue[0];
     var req = op.type === 'put' ? send('PUT', '/items/' + op.item.id, op.item)
       : op.type === 'del' ? send('DELETE', '/items/' + op.id)
+      : op.type === 'spot' ? send('PUT', '/spots/' + op.spot.id, op.spot)
+      : op.type === 'spotDel' ? send('DELETE', '/spots/' + op.id)
       : send('PUT', '/stay', op.stay);
     function done() { queue.shift(); write(QUEUE_KEY, queue); }
     req.then(function () {
@@ -556,8 +615,166 @@
     $('editDlg').close(); change({ type: 'del', id: editingId });
     if (removed) toast('삭제했어요', function () { change({ type: 'put', item: removed }); });
   };
-  $('addBtn').onclick = function () { openEdit(null); };
+  $('addBtn').onclick = function () { if (view_ === 'spots') openSpot(null); else openEdit(null); };
   document.querySelectorAll('[data-close]').forEach(function (b) { b.onclick = function () { b.closest('dialog').close(); }; });
+
+  // ── 장소 모음 ─────────────────────────────────────────────
+  var view_ = location.hash === '#spots' ? 'spots' : 'plan';
+  var filter = 'all';
+  var openMaps = {};          // 지도를 펼쳐 둔 장소 (다시 그려도 유지)
+  var spotsDrawn = null;
+  var spotForm = $('spotForm');
+  var editingSpot = null;
+  Object.keys(SPOT_CATS).forEach(function (k) { spotForm.elements.cat.add(new Option(SPOT_CATS[k].icon + ' ' + SPOT_CATS[k].name, k)); });
+
+  function showView(name) {
+    view_ = name;
+    history.replaceState(null, '', name === 'spots' ? '#spots' : location.pathname);
+    $('planView').hidden = name !== 'plan';
+    $('spotsView').hidden = name !== 'spots';
+    $('addBtn').textContent = name === 'spots' ? '＋ 장소 추가' : '＋ 일정 추가';
+    document.querySelectorAll('[data-view]').forEach(function (b) { b.setAttribute('aria-selected', String(b.dataset.view === name)); });
+  }
+  document.querySelectorAll('[data-view]').forEach(function (b) { b.onclick = function () { showView(b.dataset.view); }; });
+
+  // 지도 칸에 넣은 값(이름·주소·좌표·구글맵 링크)을 검색어로 바꿈. 짧은 링크는 지도로 펼칠 수 없음
+  function mapInfo(value) {
+    var v = value.trim();
+    var url = v.match(/https?:\/\/\S+/i);
+    if (!url) return { query: v, open: v ? mapsSearch(v) : '' };
+    url = url[0];
+    var c = parseCoords(url), name = url.match(/\/maps\/(?:place|search)\/([^\/@?]+)/), query = '';
+    if (c) query = c.join(',');
+    else if (name) { try { query = decodeURIComponent(name[1].replace(/\+/g, ' ')); } catch (e) {} }
+    return { query: query, open: url };
+  }
+  function embedSrc(q) { return 'https://maps.google.com/maps?q=' + encodeURIComponent(q) + '&z=16&hl=ko&output=embed'; }
+  function linkButton(text, href) {
+    var a = el('a', 'btn', text);
+    a.href = href; a.target = '_blank'; a.rel = 'noopener noreferrer';
+    return a;
+  }
+  function button(text, onclick) {
+    var b = el('button', 'btn', text);
+    b.type = 'button'; b.onclick = onclick;
+    return b;
+  }
+
+  function renderSpots() {
+    var drawn = JSON.stringify([state.spots, filter]);
+    if (drawn === spotsDrawn) return;     // 장소가 그대로면 펼쳐 둔 지도를 다시 불러오지 않음
+    spotsDrawn = drawn;
+
+    var chips = $('chips');
+    chips.textContent = '';
+    [['all', '전체']].concat(Object.keys(SPOT_CATS).map(function (k) { return [k, SPOT_CATS[k].icon + ' ' + SPOT_CATS[k].name]; })).forEach(function (c) {
+      var n = state.spots.filter(function (p) { return c[0] === 'all' || p.cat === c[0]; }).length;
+      var b = button(c[1] + ' ' + n, function () { filter = c[0]; renderSpots(); });
+      b.className = 'chip';
+      b.setAttribute('aria-pressed', String(filter === c[0]));
+      chips.append(b);
+    });
+
+    var list = state.spots.filter(function (p) { return filter === 'all' || p.cat === filter; })
+      .sort(function (a, b) { return b.at - a.at; });
+    var ul = $('spots');
+    ul.textContent = '';
+    list.forEach(function (p) {
+      var cat = SPOT_CATS[p.cat];
+      var card = el('li', 'card item spot');
+      card.style.setProperty('--c', cat.color);
+      var head = el('div', 'item-head');
+      head.append(el('h3', null, p.title), el('span', 'tag', cat.icon + ' ' + cat.name));
+      card.append(head);
+      if (p.memo) card.append(el('p', null, p.memo));
+      var btns = el('div', 'btns');
+      if (p.link) btns.append(linkButton('🔗 링크', p.link));
+      if (p.map) {
+        var m = mapInfo(p.map);
+        if (m.query) btns.append(button(openMaps[p.id] ? '🗺️ 지도 접기' : '🗺️ 지도 보기', function () {
+          openMaps[p.id] = !openMaps[p.id]; spotsDrawn = null; renderSpots();
+        }));
+        if (m.open) btns.append(linkButton('구글맵 ↗', m.open));
+      }
+      btns.append(button('＋ 일정에 넣기', function () { toPlan(p); }), button('✏️ 수정', function () { openSpot(p); }));
+      card.append(btns);
+      if (p.map && openMaps[p.id] && mapInfo(p.map).query) {
+        var frame = el('iframe');
+        frame.title = p.title + ' 지도';
+        frame.src = embedSrc(mapInfo(p.map).query);
+        card.append(frame);
+      }
+      ul.append(card);
+    });
+    if (!list.length) {
+      var empty = el('li', 'card empty');
+      empty.append(el('div', null, '📍'), el('span', null, '찾아본 맛집 · 간식 · 관광명소를 ＋ 버튼으로 모아 보세요!'));
+      ul.append(empty);
+    }
+  }
+
+  function toPlan(p) {
+    openEdit(null);
+    var m = mapInfo(p.map);
+    form.elements.title.value = p.title;
+    form.elements.cat.value = SPOT_CATS[p.cat].plan;
+    form.elements.place.value = (m.query || p.title).slice(0, 120);
+    form.elements.memo.value = p.memo;
+  }
+
+  var previewTimer;
+  function preview() {
+    var v = spotForm.elements.map.value.trim();
+    var q = v ? mapInfo(v).query : '';
+    $('mapHint').textContent = v && !q ? '짧은 링크는 미리보기가 안 돼요. "구글맵 ↗" 버튼으로만 열려요. 지도를 바로 보려면 가게 이름이나 주소를 넣어 주세요.' : '';
+    $('spotPreview').hidden = !q;
+    if (q && $('spotPreview').getAttribute('src') !== embedSrc(q)) $('spotPreview').src = embedSrc(q);
+  }
+  spotForm.elements.map.oninput = function () { clearTimeout(previewTimer); previewTimer = setTimeout(preview, 700); };
+  function showMapBox(on) {
+    $('mapBox').hidden = !on;
+    $('mapToggle').textContent = on ? '✕ 지도 빼기' : '🗺️ 지도 추가하기 (선택)';
+    if (on) preview();
+  }
+  $('mapToggle').onclick = function () {
+    var on = $('mapBox').hidden;
+    if (on && !spotForm.elements.map.value) spotForm.elements.map.value = spotForm.elements.title.value.trim();
+    showMapBox(on);
+  };
+
+  function openSpot(p) {
+    editingSpot = p ? p.id : null;
+    spotForm.reset();
+    $('spotPreview').removeAttribute('src');
+    $('spotTitle').textContent = p ? '장소 수정' : '새 장소';
+    $('spotDelete').hidden = !p;
+    var v = p || { title: '', cat: filter === 'all' ? 'food' : filter, link: '', map: '', memo: '' };
+    ['title', 'cat', 'link', 'map', 'memo'].forEach(function (k) { spotForm.elements[k].value = v[k]; });
+    showMapBox(!!v.map);
+    $('spotDlg').showModal();
+  }
+
+  spotForm.onsubmit = function (ev) {
+    ev.preventDefault();
+    var f = spotForm.elements;
+    var title = f.title.value.trim();
+    if (!title) { f.title.value = ''; spotForm.reportValidity(); return; }
+    var link = f.link.value.trim();
+    var found = link.match(/https?:\/\/\S+/i);   // 공유 문구를 통째로 붙여넣어도 주소만 뽑음
+    if (found) link = found[0];
+    else if (/^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(link)) link = 'https://' + link;
+    else if (link) { toast('링크 형식을 확인해 주세요'); return; }
+    var old = state.spots.filter(function (p) { return p.id === editingSpot; })[0];
+    var spot = { id: editingSpot || newId(), cat: f.cat.value, title: title, link: link.slice(0, 500),
+      map: $('mapBox').hidden ? '' : f.map.value.trim(), memo: f.memo.value.trim(), at: old ? old.at : Date.now() };
+    if (filter !== 'all' && filter !== spot.cat) filter = spot.cat;
+    $('spotDlg').close(); change({ type: 'spot', spot: spot }); renderSpots();
+  };
+  $('spotDelete').onclick = function () {
+    var removed = state.spots.filter(function (p) { return p.id === editingSpot; })[0];
+    $('spotDlg').close(); change({ type: 'spotDel', id: editingSpot });
+    if (removed) toast('삭제했어요', function () { change({ type: 'spot', spot: removed }); });
+  };
 
   // ── 숙소 위치 수정 ───────────────────────────────────────
   function parseCoords(q) {
@@ -602,6 +819,7 @@
   };
 
   renderDday(); renderFlights(); renderStay(); renderTabs(); renderDay();
+  renderSpots(); showView(view_);
   renderSync();
   connect();
   window.addEventListener('online', flush);
