@@ -111,7 +111,6 @@
   .empty div { font-size:34px; margin-bottom:6px; }
 
   .sync { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:12px; padding:10px 14px; font-size:12.5px; border-radius:14px; }
-  .tools { margin-top:26px; padding:14px 16px; font-size:12.5px; color:var(--muted); }
   .fab { position:fixed; right:max(16px, calc(50% - 284px)); bottom:calc(18px + env(safe-area-inset-bottom)); z-index:30;
     border:0; border-radius:999px; background:var(--accent); color:#fff; font-weight:700; padding:14px 20px; box-shadow:0 10px 26px -8px rgba(232,72,107,.7); }
 
@@ -194,12 +193,6 @@
     <div class="memos" id="memos"></div>
   </div>
 
-  <section class="card tools" id="tools">
-    ☁️ 일정 · 장소 · 메모는 <b>자동으로 저장</b>되고 모두의 화면에 바로 반영돼요. 링크를 아는 사람은 누구나 고칠 수 있으니 가끔 백업해 두세요.
-    <div class="btns">
-      <button class="btn" id="exportBtn" type="button">📤 백업 파일 받기</button>
-    </div>
-  </section>
 </div>
 
 <button class="fab" id="addBtn" type="button">＋ 일정 추가</button>
@@ -647,12 +640,11 @@
     });
   }
 
-  // 내용이 짧아져도 화면이 튀지 않게, 지금 위치를 지키는 데 필요한 만큼만 백업 카드 아래에 여백을 둠.
-  // 백업 카드와 여백은 보고 있는 화면 안에 넣어야 날짜 탭이 위에 계속 붙어 있음
+  // 내용이 짧아져도 화면이 튀지 않게, 지금 위치를 지키는 데 필요한 만큼만 목록 아래에 여백을 둠.
+  // 여백은 보고 있는 화면 안에 넣어야 날짜 탭이 위에 계속 붙어 있음
   var spacer = el('div');
   function hold(view, y) {
     spacer.style.height = '0px';
-    view.appendChild($('tools'));
     view.appendChild(spacer);
     var need = y + window.innerHeight - document.body.getBoundingClientRect().height;
     spacer.style.height = Math.max(0, Math.ceil(need)) + 'px';
@@ -1083,14 +1075,6 @@
     }
     try { localStorage.removeItem(KEY); } catch (e) {}
   }
-
-  $('exportBtn').onclick = function () {
-    var a = el('a');
-    a.href = URL.createObjectURL(new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' }));
-    a.download = 'osaka-plan.json';
-    a.click();
-    setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
-  };
 
   renderDday(); renderFlights(); renderStay(); renderTabs(); renderDay();
   renderSpots(); renderMemos(); showView(view_); growAll();
