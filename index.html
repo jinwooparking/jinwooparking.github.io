@@ -882,7 +882,6 @@
       card.append(head);
       if (p.memo) card.append(el('p', null, p.memo));
       var btns = el('div', 'btns');
-      if (p.link) btns.append(linkButton('🔗 링크', p.link));
       if (p.map) {
         var m = mapInfo(p.map);
         if (m.query) btns.append(button(openMaps[p.id] ? '🗺️ 지도 접기' : '🗺️ 지도 보기', function () {
@@ -890,6 +889,7 @@
         }));
         if (!m.query && m.open) btns.append(linkButton('구글맵 ↗', m.open));
       }
+      if (p.link) btns.append(linkButton('🔗 링크', p.link));
       btns.append(button('＋ 일정에 넣기', function () { toPlan(p); }), button('✏️ 수정', function () { openSpot(p); }));
       card.append(btns);
       if (p.map && openMaps[p.id] && mapInfo(p.map).query) {
