@@ -484,115 +484,26 @@
     if (text != null) n.textContent = text;
     return n;
   }
-  // 책장 넘기듯: 이전 화면은 옆으로 빠지고 새 화면이 붙어서 들어옴. dir 1 = 새 화면이 오른쪽에서, -1 = 왼쪽에서
-  var endSlide = null;
-  // 목록이 길어도 넘기는 동안에는 화면에 보이는 카드만 그리게 함
-  var CARDS = '.row, .spot, .memo';
-  function offscreen(node) {
-    var r = node.getBoundingClientRect();
-    return r.bottom < -120 || r.top > window.innerHeight + 120;
-  }
-  function trim(box) {
-    var hidden = Array.prototype.filter.call(box.querySelectorAll(CARDS), offscreen);
-    hidden.forEach(function (n) { n.style.visibility = 'hidden'; });
-    return function () { hidden.forEach(function (n) { n.style.visibility = ''; }); };
-  }
-  // from: 손가락으로 끌던 위치(px). 거기서 이어서 넘어감
-  function slide(oldBox, dir, update, newBox, from) {
-    if (endSlide) endSlide();
-    from = from || 0;
-    oldBox.style.transform = '';
-    if (!oldBox.animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) { update(); return; }
-    var ghost = oldBox.cloneNode(true);
-    // 지도(iframe)는 복사하면 다시 불러와 깜빡이므로 같은 크기의 빈 칸으로 바꿈
-    var frames = oldBox.querySelectorAll('iframe');
-    ghost.querySelectorAll('iframe').forEach(function (f, i) {
-      var blank = el('div');
-      blank.style.cssText = 'height:' + frames[i].offsetHeight + 'px;margin-top:10px;border-radius:14px;background:var(--soft)';
-      f.replaceWith(blank);
-    });
-    ghost.querySelectorAll('[id]').forEach(function (n) { n.removeAttribute('id'); });
-    var top = oldBox.offsetTop, left = oldBox.offsetLeft, width = oldBox.offsetWidth, y0 = window.scrollY;
-    var openSeats = oldBox.querySelectorAll('details');
-    ghost.querySelectorAll('details').forEach(function (d, i) { d.open = openSeats[i].open; });
-    // 복사본에서 안 보이는 카드는 같은 높이의 빈 칸으로 바꿔 그릴 양을 줄임
-    var cards = oldBox.querySelectorAll(CARDS);
-    var sizes = Array.prototype.map.call(cards, function (n) { return offscreen(n) ? n.offsetHeight : 0; });
-    ghost.querySelectorAll(CARDS).forEach(function (n, i) {
-      if (!sizes[i]) return;
-      var blank = el(n.tagName.toLowerCase());
-      blank.style.height = sizes[i] + 'px';
-      n.replaceWith(blank);
-    });
-    var parent = oldBox.parentNode;
+  // 새 목록만 누른 방향에서 살짝 밀려 들어옴 (목록이 길어도 가볍게). dir 1 = 오른쪽에서, -1 = 왼쪽에서
+  function slide(box, dir, update) {
     update();
-    var target = newBox || oldBox;
-    ghost.removeAttribute('id');
-    ghost.removeAttribute('hidden');
-    ghost.setAttribute('aria-hidden', 'true');
-    ghost.inert = true;
-    ghost.style.cssText = 'position:absolute;margin:0;pointer-events:none;display:flow-root;min-height:0;width:' + width + 'px;left:' + left + 'px;top:' + (top + window.scrollY - y0) + 'px';
-    parent.appendChild(ghost);
-    var distance = document.querySelector('.wrap').clientWidth;
-    function x(px) { return { transform: 'translate3d(' + px + 'px,0,0)' }; }
-    var timing = { duration: 420, easing: 'cubic-bezier(.32,.72,0,1)', fill: 'both' };
-    ghost.style.willChange = target.style.willChange = 'transform';
-    var show = trim(target);
-    var out = ghost.animate([x(from), x(-dir * distance)], timing);
-    var into = target.animate([x(dir * distance + from), x(0)], timing);
-    // 새 화면을 다 그린 다음에 움직이기 시작해야 첫 부분이 건너뛰지 않음
-    out.pause(); into.pause();
-    requestAnimationFrame(function () { requestAnimationFrame(function () {
-      if (endSlide === done) { out.play(); into.play(); }
-    }); });
-    var done = function () { into.cancel(); ghost.remove(); show(); target.style.willChange = ''; if (endSlide === done) endSlide = null; };
-    endSlide = done;
-    out.onfinish = done;
+    if (!box.animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    box.getAnimations().forEach(function (a) { a.cancel(); });
+    box.animate([{ transform: 'translate3d(' + dir * 32 + 'px,0,0)', opacity: 0 }, { transform: 'translate3d(0,0,0)', opacity: 1 }],
+      { duration: 200, easing: 'ease-out' });
   }
-  // 손가락을 따라 내용이 움직이고, 충분히 밀면 go(1: 다음, -1: 이전). 위아래 스크롤과 헷갈리지 않게 가로 움직임만 인정
-  // box: 끌려 움직일 부분, can(step): 그 방향에 넘어갈 화면이 있는지
-  function onSwipe(accept, box, can, go) {
-    var node = document;
-    var x = 0, y = 0, at = 0, dx = 0, axis = '', show = null;
-    function restore() { if (show) show(); show = null; }
-    function back() {
-      restore();
-      if (dx && box.animate) box.animate([{ transform: box.style.transform }, { transform: 'translate3d(0,0,0)' }], { duration: 240, easing: 'ease-out' });
-      box.style.transform = ''; box.style.willChange = '';
-      at = dx = 0; axis = '';
-    }
-    node.addEventListener('touchstart', function (e) {
-      if (at) back();
-      if (e.touches.length !== 1 || !accept(e)) return;
-      if (endSlide) endSlide();
-      at = Date.now(); dx = 0; axis = '';
+  // 손가락으로 옆으로 밀면 go(1: 다음, -1: 이전). 위아래 스크롤과 헷갈리지 않게 가로 움직임만 인정
+  function onSwipe(accept, go) {
+    var x = 0, y = 0, at = 0;
+    document.addEventListener('touchstart', function (e) {
+      at = e.touches.length === 1 && accept(e) ? Date.now() : 0;
       x = e.touches[0].clientX; y = e.touches[0].clientY;
     }, { passive: true });
-    node.addEventListener('touchmove', function (e) {
-      if (!at) return;
-      if (e.touches.length !== 1) { back(); return; }
-      var mx = e.touches[0].clientX - x, my = e.touches[0].clientY - y;
-      if (!axis) {
-        if (Math.abs(mx) < 8 && Math.abs(my) < 8) return;
-        axis = Math.abs(mx) > Math.abs(my) * 1.2 ? 'x' : 'y';
-        if (axis === 'x') { box.style.willChange = 'transform'; show = trim(box); }
-      }
-      if (axis !== 'x') return;
-      dx = can(mx < 0 ? 1 : -1) ? mx : mx * 0.25;     // 끝에서는 살짝만 따라옴
-      box.style.transform = 'translate3d(' + dx + 'px,0,0)';
+    document.addEventListener('touchend', function (e) {
+      if (!at || Date.now() - at > 700) return;
+      var dx = e.changedTouches[0].clientX - x, dy = e.changedTouches[0].clientY - y;
+      if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) go(dx < 0 ? 1 : -1);
     }, { passive: true });
-    node.addEventListener('touchend', function () {
-      if (!at) return;
-      var step = dx < 0 ? 1 : -1;
-      var flick = Math.abs(dx) > 30 && Math.abs(dx) / (Date.now() - at) > 0.4;
-      if (axis === 'x' && (Math.abs(dx) > 70 || flick) && can(step)) {
-        var from = dx;
-        at = dx = 0; axis = ''; box.style.willChange = '';
-        restore();
-        go(step, from);
-      } else back();
-    }, { passive: true });
-    node.addEventListener('touchcancel', back, { passive: true });
   }
   function mapsSearch(q) { return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q); }
   function japanNow() {
@@ -699,7 +610,7 @@
   }, { passive: true });
 
   // 날짜를 바꿔도 날짜 탭은 화면의 같은 자리에 두고 아래 목록만 바꿈
-  function selectDay(id, from) {
+  function selectDay(id) {
     var nav = $('tabs').parentNode;
     var navStart = nav.previousElementSibling.getBoundingClientRect().bottom + window.scrollY + parseFloat(getComputedStyle(nav).marginTop);
     var y = window.scrollY;
@@ -710,7 +621,7 @@
       current = id; renderTabs(); renderDay();
       // 탭이 화면 위에 붙은 상태였다면 새 날짜의 첫 일정부터 보이게 함
       hold($('planView'), Math.min(y, navStart));
-    }, null, from);
+    });
   }
 
   function dayEntries(day) {
@@ -840,9 +751,7 @@
   document.querySelectorAll('[data-view]').forEach(function (b) { b.onclick = function () {
       if (b.dataset.view === view_) return;
       var name = b.dataset.view;
-      slide($(view_ + 'View'), VIEWS.indexOf(name) > VIEWS.indexOf(view_) ? 1 : -1, function () {
-        showView(name); growAll();
-      }, $(name + 'View'));
+      slide($(name + 'View'), VIEWS.indexOf(name) > VIEWS.indexOf(view_) ? 1 : -1, function () { showView(name); growAll(); });
     }; });
 
   // 지도 칸에 넣은 값(이름·주소·좌표·구글맵 링크)을 검색어로 바꿈. 짧은 링크는 지도로 펼칠 수 없음
@@ -869,20 +778,19 @@
   }
 
   function filterOrder() { return ['all'].concat(Object.keys(SPOT_CATS)); }
-  function setFilter(key, from) {
+  function setFilter(key) {
     var dir = filterOrder().indexOf(key) - filterOrder().indexOf(filter);
     var y = window.scrollY;
-    if (dir) slide($('spots'), dir > 0 ? 1 : -1, function () { filter = key; renderSpots(); hold($('spotsView'), y); }, null, from);
+    if (dir) slide($('spots'), dir > 0 ? 1 : -1, function () { filter = key; renderSpots(); hold($('spotsView'), y); });
   }
   function dayAt(step) { return DAYS[DAYS.map(function (d) { return d.id; }).indexOf(current) + step]; }
   function filterAt(step) { return filterOrder()[filterOrder().indexOf(filter) + step]; }
-  var dayList = document.querySelector('#planView main');
   // 탭 · 지도 · 창 위에서의 손짓은 제외
   function swipeArea(e, top) {
     return !e.target.closest('dialog, .chips, .fab, .toast') && e.touches[0].clientY > top.getBoundingClientRect().bottom;
   }
-  onSwipe(function (e) { return view_ === 'plan' && swipeArea(e, $('tabs')); }, dayList, dayAt, function (step, from) { selectDay(dayAt(step).id, from); });
-  onSwipe(function (e) { return view_ === 'spots' && swipeArea(e, $('chips')); }, $('spots'), filterAt, function (step, from) { setFilter(filterAt(step), from); });
+  onSwipe(function (e) { return view_ === 'plan' && swipeArea(e, $('tabs')); }, function (step) { if (dayAt(step)) selectDay(dayAt(step).id); });
+  onSwipe(function (e) { return view_ === 'spots' && swipeArea(e, $('chips')); }, function (step) { if (filterAt(step)) setFilter(filterAt(step)); });
 
   function renderSpots() {
     var drawn = JSON.stringify([state.spots, filter]);
