@@ -176,6 +176,8 @@
     </div>
   </section>
 
+  <button class="btn wide" id="captureBtn" type="button">📸 캡쳐하기</button>
+
   <nav><div class="tabs" id="tabs" role="tablist"></div></nav>
 
   <main>
@@ -241,6 +243,15 @@
     <div class="sheet-head"><h2 id="confirmTitle">정말 삭제할까요?</h2></div>
     <p class="hint" id="confirmText"></p>
     <div class="sheet-foot"><div class="right"><button class="btn" type="button" data-close autofocus>취소</button><button class="btn primary" type="button" id="confirmYes">삭제</button></div></div>
+  </div>
+</dialog>
+
+<dialog id="shotDlg">
+  <div class="sheet">
+    <div class="sheet-head"><h2>📸 일정 사진</h2><button class="x" type="button" data-close aria-label="닫기">✕</button></div>
+    <p class="hint">저장 버튼을 누르거나 사진을 길게 눌러 저장하세요.</p>
+    <img id="shotImg" alt="전체 일정" style="display:block;width:100%;max-height:55dvh;object-fit:contain;margin-top:8px">
+    <div class="sheet-foot"><div class="right"><button class="btn primary" type="button" id="shotSave">사진 저장</button></div></div>
   </div>
 </dialog>
 
@@ -1041,6 +1052,98 @@
   function saveAllMemos() { Object.keys(memoNodes).forEach(saveMemo); }
   window.addEventListener('pagehide', saveAllMemos);
   document.addEventListener('visibilitychange', function () { if (document.hidden) saveAllMemos(); });
+
+  // ── 일정 사진 ─────────────────────────────────────────────
+  // 화면을 찍는 대신 5일 일정 전체를 그림으로 새로 그림 (외부 도구 없이, 인터넷이 끊겨도 동작)
+  function drawPlan() {
+    var W = 1080, P = 56;
+    var font = function (size, bold) { return (bold ? '700 ' : '400 ') + size + "px -apple-system, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif"; };
+    var ctx = document.createElement('canvas').getContext('2d');
+    var jobs = [], y = P;
+    function lines(text, width, size, bold) {
+      ctx.font = font(size, bold);
+      var out = [];
+      String(text).split('\n').forEach(function (para) {
+        var line = '';
+        Array.from(para).forEach(function (ch) {
+          if (line && ctx.measureText(line + ch).width > width) { out.push(line); line = ch.trim(); }
+          else line += ch;
+        });
+        out.push(line);
+      });
+      return out;
+    }
+    function text(str, x, size, color, bold) {
+      lines(str, W - P - x, size, bold).forEach(function (line) {
+        var at = y + size;
+        jobs.push(function (c) { c.font = font(size, bold); c.fillStyle = color; c.fillText(line, x, at); });
+        y += Math.round(size * 1.45);
+      });
+    }
+    function rule() {
+      var at = y + 18;
+      jobs.push(function (c) { c.fillStyle = '#e1e4ec'; c.fillRect(P, at, W - P * 2, 2); });
+      y += 44;
+    }
+    text('오사카 여행  1/31 – 2/4', P, 52, '#1b1f27', true);
+    rule();
+    FLIGHTS.forEach(function (f) {
+      var d = DAYS.filter(function (x) { return x.id === f.day; })[0];
+      text('✈️ ' + f.label + ' ' + f.no + ' · ' + d.short + '(' + d.dow + ')', P, 32, '#e8486b', true);
+      text(f.dep + ' ' + f.from + '  →  ' + f.arr + ' ' + f.to, P, 34, '#1b1f27', true);
+      text('좌석  ' + f.seats.map(function (p) { return p[0] + ' ' + p[1]; }).join(' · '), P, 26, '#69717f');
+      y += 14;
+    });
+    text('🏠 숙소', P, 32, '#e8486b', true);
+    text(state.stay.address || stayQuery(), P, 30, '#1b1f27');
+    DAYS.forEach(function (d, i) {
+      rule();
+      text('DAY ' + (i + 1) + ' · ' + d.short + '(' + d.dow + ')', P, 40, '#1b1f27', true);
+      y += 8;
+      var list = dayEntries(d.id);
+      if (!list.length) text('일정 없음', P, 28, '#69717f');
+      list.forEach(function (it) {
+        var top = y;
+        text(it.time, P, 30, '#1b1f27', true);
+        y = top;
+        text((it.icon || CATS[it.cat].icon) + ' ' + it.title, P + 120, 32, '#1b1f27', true);
+        if (it.place) text('📍 ' + it.place, P + 120, 26, '#69717f');
+        if (it.memo) text(it.memo, P + 120, 26, '#69717f');
+        y += 16;
+      });
+    });
+    var H = y + P;
+    var scale = Math.min(1, Math.sqrt(15e6 / (W * H)));   // 아이폰이 만들 수 있는 그림 크기 제한
+    var canvas = document.createElement('canvas');
+    canvas.width = Math.round(W * scale); canvas.height = Math.round(H * scale);
+    var c = canvas.getContext('2d');
+    c.scale(scale, scale);
+    c.fillStyle = '#fff'; c.fillRect(0, 0, W, H);
+    jobs.forEach(function (job) { job(c); });
+    return canvas;
+  }
+
+  var shotFile = null;
+  var SHOT_NAME = 'osaka-plan.png';
+  $('captureBtn').onclick = function () {
+    drawPlan().toBlob(function (blob) {
+      if (!blob) { toast('사진을 만들지 못했어요'); return; }
+      shotFile = new File([blob], SHOT_NAME, { type: 'image/png' });
+      if ($('shotImg').src) URL.revokeObjectURL($('shotImg').src);
+      $('shotImg').src = URL.createObjectURL(blob);
+      $('shotDlg').showModal();
+    }, 'image/png');
+  };
+  // 아이폰은 공유 창의 '이미지 저장'으로 사진 앱에 들어감. 지원하지 않으면 파일로 내려받음
+  $('shotSave').onclick = function () {
+    if (!shotFile) return;
+    function download() {
+      var a = el('a'); a.href = $('shotImg').src; a.download = SHOT_NAME; a.click();
+    }
+    if (navigator.canShare && navigator.canShare({ files: [shotFile] }) && matchMedia('(pointer: coarse)').matches) {
+      navigator.share({ files: [shotFile] }).catch(function (e) { if (e.name !== 'AbortError') download(); });
+    } else download();
+  };
 
   // ── 숙소 위치 수정 ───────────────────────────────────────
   function parseCoords(q) {
