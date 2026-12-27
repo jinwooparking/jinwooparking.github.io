@@ -168,7 +168,10 @@
     <h2>🏠 우리 숙소 (에어비앤비)</h2>
     <p>체크인 1/31(일) · 체크아웃 2/4(목) · 4명</p>
     <p id="stayAddr"></p>
-    <iframe id="stayMap" title="숙소 구글 지도" loading="lazy" allowfullscreen referrerpolicy="no-referrer-when-downgrade"></iframe>
+    <details id="stayFold">
+      <summary>🗺️ 지도 보기</summary>
+      <iframe id="stayMap" title="숙소 구글 지도" loading="lazy" allowfullscreen referrerpolicy="no-referrer-when-downgrade"></iframe>
+    </details>
     <div class="btns">
       <a class="btn primary" id="routeLink" target="_blank" rel="noopener noreferrer">공항에서 길찾기 ↗</a>
       <a class="btn" href="https://www.airbnb.co.kr/rooms/1731768281168825784" target="_blank" rel="noopener noreferrer">숙소 페이지 ↗</a>
@@ -636,7 +639,7 @@
     if ($('stayMap').getAttribute('src') !== src) $('stayMap').src = src;   // 바뀔 때만 다시 불러옴
     $('routeLink').href = 'https://www.google.com/maps/dir/?api=1&origin=' + encodeURIComponent('関西国際空港') + '&destination=' + encodeURIComponent(q) + '&travelmode=transit';
   }
-  function showStay() { $('stayMap').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+  function showStay() { $('stayFold').open = true; $('stayMap').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
 
   function renderTabs() {
     $('tabs').textContent = '';
