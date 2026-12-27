@@ -213,9 +213,9 @@
       <label>날짜<select name="day"></select></label>
       <label>시간<input type="time" name="time" required></label>
     </div>
-    <label>제목<input name="title" required maxlength="60" placeholder="예: 도톤보리 저녁"></label>
+    <label>제목<input name="title" required maxlength="60"></label>
     <label>종류<select name="cat"></select></label>
-    <label>장소 (지도 검색어)<input name="place" maxlength="120" placeholder="예: 道頓堀 / 오사카성"></label>
+    <label>장소 (지도 검색어)<input name="place" maxlength="120"></label>
     <label>메모<textarea name="memo" maxlength="500"></textarea></label>
     <div class="sheet-foot">
       <button class="btn danger" type="button" id="deleteBtn">삭제</button>
@@ -227,13 +227,13 @@
 <dialog id="spotDlg">
   <form class="sheet" id="spotForm">
     <div class="sheet-head"><h2 id="spotTitle"></h2><button class="x" type="button" data-close aria-label="닫기">✕</button></div>
-    <label>이름<input name="title" required maxlength="60" placeholder="예: 이치란 라멘 도톤보리점"></label>
+    <label>이름<input name="title" required maxlength="60"></label>
     <label>종류<select name="cat"></select></label>
-    <label>링크 (선택)<input name="link" maxlength="500" placeholder="인스타 · 블로그 · 유튜브 링크 붙여넣기" inputmode="url"></label>
-    <label>메모<textarea name="memo" maxlength="500" placeholder="추천 메뉴, 영업시간, 가격 등"></textarea></label>
+    <label>링크 (선택)<input name="link" maxlength="500" inputmode="url"></label>
+    <label>메모<textarea name="memo" maxlength="500"></textarea></label>
     <button class="btn wide" type="button" id="mapToggle">🗺️ 지도 추가하기 (선택)</button>
     <div id="mapBox" hidden>
-      <label>가게 이름 · 주소 · 구글맵 링크<input name="map" maxlength="500" placeholder="예: 一蘭 道頓堀店"></label>
+      <label>가게 이름 · 주소 · 구글맵 링크<input name="map" maxlength="500"></label>
       <p class="hint" id="mapHint"></p>
       <iframe id="spotPreview" title="지도 미리보기" hidden></iframe>
     </div>
@@ -255,7 +255,7 @@
 <dialog id="stayDlg">
   <form class="sheet" id="stayForm">
     <div class="sheet-head"><h2>🏠 숙소 위치 수정</h2><button class="x" type="button" data-close aria-label="닫기">✕</button></div>
-    <label>주소 · 좌표 · 구글맵 긴 링크<input name="q" required maxlength="200" placeholder="예: 일본어 주소 또는 34.6687, 135.5013"></label>
+    <label>주소 · 좌표 · 구글맵 긴 링크<input name="q" required maxlength="200"></label>
     <p class="hint" id="stayHint"></p>
     <div class="sheet-foot"><div class="right"><button class="btn" type="button" data-close>취소</button><button class="btn primary" type="submit">저장</button></div></div>
   </form>
