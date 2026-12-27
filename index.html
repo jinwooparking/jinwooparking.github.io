@@ -117,7 +117,12 @@
   label { display:block; font-size:12px; font-weight:600; color:var(--muted); margin-top:10px; }
   input, select, textarea { width:100%; margin-top:4px; padding:10px 12px; border-radius:11px; border:1px solid var(--line); background:var(--soft); font-size:16px; }
   textarea { resize:vertical; min-height:70px; }
-  .two { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  /* 아이폰 Safari는 시간 입력칸을 지정 너비보다 넓게 그려 창 밖으로 잘리므로 기본 모양을 끔 */
+  input[type="time"] { -webkit-appearance:none; appearance:none; display:block; min-width:0; max-width:100%; }
+  input[type="time"]::-webkit-date-and-time-value { text-align:left; margin:0; min-height:1.3em; }
+  input:not([type="hidden"]), select { height:46px; }
+  dialog { overflow-x:hidden; }
+  .two { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:10px; }
   .two > * { min-width:0; }
   .sheet-foot { display:flex; justify-content:space-between; gap:8px; margin-top:16px; }
   .sheet-foot .right { display:flex; gap:8px; margin-left:auto; }
