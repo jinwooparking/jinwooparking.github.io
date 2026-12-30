@@ -175,6 +175,7 @@
       <iframe id="stayMap" title="숙소 구글 지도" loading="lazy" allowfullscreen referrerpolicy="no-referrer-when-downgrade"></iframe>
     </details>
     <div class="btns">
+      <a class="btn" id="stayLink" target="_blank" rel="noopener noreferrer">구글 지도에서 열기 ↗</a>
       <a class="btn primary" id="routeLink" target="_blank" rel="noopener noreferrer">공항에서 길찾기 ↗</a>
       <a class="btn" href="https://www.airbnb.co.kr/rooms/1731768281168825784" target="_blank" rel="noopener noreferrer">숙소 페이지 ↗</a>
       <button class="btn" id="stayEditBtn" type="button">✏️ 위치 수정</button>
@@ -308,8 +309,9 @@
     { id: 'd4', day: '2027-02-04', time: '10:00', cat: 'stay', title: '숙소 체크아웃', place: '', memo: '정확한 체크아웃 시간은 예약 내역에서 확인' },
     { id: 'd5', day: '2027-02-04', time: '16:30', cat: 'move', title: '간사이공항으로 출발', place: '関西国際空港', memo: '17:45까지는 공항 도착' }
   ];
-  // 좌표는 시마노우치 2초메의 중심점이라 '대략 위치' (지도에서 핀을 고쳐 저장하면 정확해짐)
-  var DEFAULT_STAY = { address: '大阪府大阪市中央区島之内2丁目6-6 U-RO島之内 (〒542-0082)', lat: 34.670414, lng: 135.508454, approx: true };
+  // 우리 숙소의 구글맵 장소. 주소로 검색하면 같은 건물의 숙소가 여러 개 떠서, 링크와 좌표로 바로 엶
+  var STAY_PIN = { link: 'https://maps.app.goo.gl/UESX47JZrgMD7txe6', lat: 34.6713687, lng: 135.5100202 };
+  var DEFAULT_STAY = { address: '大阪府大阪市中央区島之内2丁目6-6 U-RO島之内 (〒542-0082)', lat: STAY_PIN.lat, lng: STAY_PIN.lng, approx: false };
   var KEY = 'osaka2027.v1';                 // 예전(기기 저장) 데이터
   var CACHE_KEY = 'osaka2027.cache';        // 마지막으로 받은 공유 일정
   var QUEUE_KEY = 'osaka2027.queue';        // 아직 서버에 못 올린 변경
@@ -563,9 +565,15 @@
     });
   }
 
-  // 직접 지정한 좌표가 있으면 좌표로, 아니면 주소로 검색 (좌표가 대략 위치일 때는 주소가 더 정확함)
+  // 저장된 위치가 우리 숙소(시마노우치 2-6-6)인지. 다른 곳으로 고쳐 저장하면 그 값을 따름
+  function isPinnedStay(s) {
+    if (s.lat !== null && !s.approx) return s.lat === STAY_PIN.lat && s.lng === STAY_PIN.lng;
+    return /島[之ノ]内|shimanouchi|시마노우치/i.test(s.address) && /(^|\D)2(丁目|초메|-ch[oō]me)?-?6-6(?!\d)/i.test(s.address.normalize('NFKC').replace(/[−‐–]/g, '-'));
+  }
+  // 우리 숙소나 직접 지정한 좌표는 좌표로, 아니면 주소로 검색
   function stayQuery() {
     var s = state.stay;
+    if (isPinnedStay(s)) return STAY_PIN.lat + ',' + STAY_PIN.lng;
     if (s.lat !== null && !s.approx) return s.lat + ',' + s.lng;
     return s.address.replace(/\s*\(〒[^)]*\)/, '');
   }
@@ -575,6 +583,7 @@
     var src = 'https://maps.google.com/maps?q=' + encodeURIComponent(q) + '&z=17&hl=ko&output=embed';
     if ($('stayMap').getAttribute('src') !== src) $('stayMap').src = src;   // 바뀔 때만 다시 불러옴
     $('routeLink').href = 'https://www.google.com/maps/dir/?api=1&origin=' + encodeURIComponent('関西国際空港') + '&destination=' + encodeURIComponent(q) + '&travelmode=transit';
+    $('stayLink').href = isPinnedStay(s) ? STAY_PIN.link : mapsSearch(q);
   }
   function showStay() { $('stayFold').open = true; $('stayMap').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
 
@@ -1099,10 +1108,10 @@
     ev.preventDefault();
     var q = this.elements.q.value.trim();
     if (!q) return;
-    var c = parseCoords(q);
-    if (!c && /^https?:/i.test(q)) { $('stayHint').textContent = '이 링크에는 좌표가 없어요. 주소를 넣어 주세요.'; return; }
+    var ours = q.indexOf(STAY_PIN.link) === 0, c = parseCoords(q);
+    if (!ours && !c && /^https?:/i.test(q)) { $('stayHint').textContent = '이 링크에는 좌표가 없어요. 주소를 넣어 주세요.'; return; }
     $('stayDlg').close();
-    change({ type: 'stay', stay: { address: c ? state.stay.address : q, lat: c ? c[0] : null, lng: c ? c[1] : null, approx: false } });
+    change({ type: 'stay', stay: ours ? Object.assign({}, DEFAULT_STAY) : { address: c ? state.stay.address : q, lat: c ? c[0] : null, lng: c ? c[1] : null, approx: false } });
   };
 
   // 예전에 이 기기에만 저장해 둔 일정이 있으면 공유 일정에 합칠지 물어봄 (삭제는 하지 않음)
